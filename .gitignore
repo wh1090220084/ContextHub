@@ -1,0 +1,4 @@
+data/
+.testlib/
+__pycache__/
+*.log

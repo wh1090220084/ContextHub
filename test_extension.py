@@ -1,0 +1,69 @@
+import os, threading, tempfile
+from pathlib import Path
+import app
+os.environ['PLAYWRIGHT_BROWSERS_PATH']=str(app.ROOT/'.testlib/browsers')
+from playwright.sync_api import sync_playwright
+
+fixtures={
+ 'Gemini':'<rich-textarea><div contenteditable="true"></div></rich-textarea><model-response>Gemini answer</model-response>',
+ 'Qwen':'<textarea placeholder="Ask">draft</textarea><div data-role="assistant">Qwen answer</div>',
+ 'ChatGPT Web':'<div id="prompt-textarea" contenteditable="true"></div><div data-message-author-role="assistant">ChatGPT Web answer</div>'
+}
+with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
+    app.DATA=Path(tmp)/'data'
+    server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    ext=Path(tmp)/'extension'
+    ext.mkdir()
+    for f in Path('extension').iterdir():
+        (ext/f.name).write_text(f.read_text('utf8').replace('8765',str(server.server_port)),encoding='utf8')
+    ctx=pw.chromium.launch_persistent_context(str(Path(tmp)/'profile'),channel='chromium',headless=True,args=[f'--disable-extensions-except={ext}',f'--load-extension={ext}'])
+    ctx.set_default_timeout(6000)
+    def route(r):
+        url=r.request.url
+        if url.startswith('http://127.0.0.1:'):return r.continue_()
+        for name,html in fixtures.items():
+            if url==app.SITES[name]:return r.fulfill(content_type='text/html',body=html)
+        r.abort()
+    ctx.route('**/*',route)
+    hub=ctx.pages[0]
+    hub.goto(f'http://127.0.0.1:{server.server_port}/')
+    hub.wait_for_selector('#startImport')
+    assert '已连接' in hub.inner_text('#extension')
+    for name in fixtures:
+        hub.select_option('#platform',name)
+        hub.fill('#input','问题 '+name)
+        hub.click('#send')
+        with ctx.expect_page() as p:
+            hub.click('#autoFill')
+        web=p.value
+        web.wait_for_selector('#read')
+        if name=='Qwen':
+            assert web.locator('body textarea').input_value()=='draft'
+            web.locator('body textarea').fill('')
+            web.click('#fill')
+        web.get_by_text('已填入',exact=False).wait_for()
+        if name=='Gemini':
+            hub.click('#add')
+            hub.fill('#name','other')
+            hub.fill('#title','another')
+            hub.click('#ok')
+            hub.wait_for_selector('dialog',state='hidden')
+        if name=='Gemini':
+            web.locator('model-response').evaluate("e=>e.innerText='new Gemini answer'")
+            web.wait_for_selector('#save',timeout=10000)
+            assert web.locator('article textarea').input_value()=='new Gemini answer'
+        else:
+            web.click('#read')
+        web.click('#save')
+        web.get_by_text('回答已保存到原任务。').wait_for()
+        if name=='Gemini':
+            assert 'Gemini answer' not in hub.inner_text('section')
+            hub.click('button.task[data-i="1"]')
+        hub.get_by_text(('new ' if name=='Gemini' else '')+name+' answer',exact=True).wait_for()
+        print(name,'PASS')
+        web.close()
+    hub.reload()
+    assert hub.locator('article').count()==6 or hub.wait_for_selector('article:nth-of-type(6)')
+    ctx.close()
+    server.shutdown()
