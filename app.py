@@ -1,6 +1,7 @@
 import json, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, urllib.request, urllib.error, webbrowser
 import hashlib
 import project_index
+import desktop
 import zlib
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 HOME = Path.home() / ".codex"
 TOKEN = secrets.token_urlsafe()
-APPS = {"ChatGPT":"OpenAI.Codex_2p2nqsd0c76g0!App","WorkBuddy":"WorkBuddy.WorkBuddy"}
+APPS = {"ChatGPT":"OpenAI.Codex_2p2nqsd0c76g0!App","WorkBuddy":"WorkBuddy.WorkBuddy","WorkBuddy AI":"WorkBuddy.WorkBuddyAI"}
 SITES = {"Gemini":"https://gemini.google.com/app","Qwen":"https://chat.qwen.ai/","ChatGPT Web":"https://chatgpt.com/"}
 ENDPOINTS = {"OpenAI":"https://api.openai.com/v1","Gemini":"https://generativelanguage.googleapis.com/v1beta/openai","Qwen":"https://dashscope.aliyuncs.com/compatible-mode/v1"}
 def db():
@@ -27,7 +28,10 @@ def workspace_dir(f):
             return row.get("payload",{}).get("cwd","") if row.get("type")=="session_meta" else ""
     except (OSError,ValueError): return ""
 
-def sessions(sid=None,cursor=None):
+def sessions(sid=None,cursor=None,client="Codex",tail=False):
+    if client in desktop.ROOTS:
+        return desktop.catalog(client) if sid is None else desktop.read(client,sid,cursor,tail)
+    if client!="Codex": raise ValueError("未知客户端")
     names = {}
     index = HOME/"session_index.jsonl"
     if sid is None and index.exists():
@@ -38,9 +42,11 @@ def sessions(sid=None,cursor=None):
             except (ValueError,KeyError): pass
     files = sorted((HOME/"sessions").rglob("rollout-*.jsonl"),reverse=True)
     if sid is None:
-        return [dict(id=f.stem,name=names.get(f.stem[-36:]) or f.stem[8:27],cwd=workspace_dir(f)) for f in files]
+        return [dict(id=f.stem,name=names.get(f.stem[-36:]) or f.stem[8:27],cwd=workspace_dir(f),
+                     client="Codex",session=f.stem[-36:],modified=int(f.stat().st_mtime*1000)) for f in files]
     f = next((f for f in files if f.stem == sid),None)
     if not f: raise ValueError("未找到会话")
+    if tail: return desktop.tail_cursor(f)
     out,items = [],[]
     cursor=cursor or {}
     offset=cursor.get("offset",0)
@@ -81,7 +87,14 @@ def generate(d):
         js = Path(cmd).parent/"node_modules/@openai/codex/bin/codex.js"
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)/"answer.txt"
-            proc = subprocess.run(["node",str(js),"exec","--skip-git-repo-check","--sandbox","read-only","-o",str(out),"-"],
+            args=["node",str(js),"exec","--skip-git-repo-check","--sandbox","read-only","-o",str(out)]
+            if d.get("resume"):
+                sid=d["resume"]
+                if not desktop.UUID.fullmatch(sid[-36:]) or not any(
+                        f.stem==sid for f in (HOME/"sessions").rglob("rollout-*.jsonl")):
+                    raise ValueError("未找到对应的 Codex 会话")
+                args.extend(["resume",sid[-36:]])
+            proc = subprocess.run([*args,"-"],
                 cwd=tmp,input=prompt.encode(),capture_output=True,timeout=300)
             if proc.returncode or not out.exists(): raise ValueError("Codex 调用失败，请检查 CLI 登录、网络与安装路径")
             return out.read_text("utf8")
@@ -123,14 +136,15 @@ def route(path,d):
             if not c.execute("UPDATE workspace SET body=?,rev=rev+1 WHERE rev=?",(json.dumps(d["state"],ensure_ascii=False),d["rev"])).rowcount:
                 raise ValueError("其他窗口已修改数据，请复制未保存内容后刷新")
             return d["rev"]+1
-    if path=="/sessions": return sessions(d.get("id"),d.get("cursor"))
+    if path=="/sessions": return sessions(d.get("id"),d.get("cursor"),d.get("client","Codex"),d.get("tail",False))
     if path=="/generate": return generate(d)
     if path=="/launch":
         name = d["name"]
         if name in APPS:
             subprocess.Popen(["explorer.exe","shell:AppsFolder\\"+APPS[name]])
-        else:
+        elif name in SITES:
             subprocess.Popen([r"C:\Program Files\Google\Chrome\Application\chrome.exe",SITES[name]])
+        else: raise ValueError("未知客户端")
         return True
     raise ValueError("请求无效")
 
@@ -147,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
     def valid(self):
         return self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}"
     def do_GET(self):
-        kind={"/":"text/html","/app.js":"text/javascript","/sync.js":"text/javascript","/memory.js":"text/javascript","/planner.js":"text/javascript","/library.js":"text/javascript","/style.css":"text/css"}.get(self.path)
+        kind={"/":"text/html","/app.js":"text/javascript","/sync.js":"text/javascript","/memory.js":"text/javascript","/planner.js":"text/javascript","/library.js":"text/javascript","/style.css":"text/css","/desktop.js":"text/javascript","/workspace.css":"text/css"}.get(self.path)
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
     def do_POST(self):

@@ -28,7 +28,7 @@ function save(){
 window.onbeforeunload=e=>{if(failed||busy||input.value||[...drafts.values()].some(Boolean)){e.preventDefault();e.returnValue=''}}
 function modal(title,body,ok,fn){
  $('h2').textContent=title;$('#fields').innerHTML=body+'<p id="error" style="color:#b44126"></p>'
- $('#ok').textContent=ok;submit=fn;dialog.showModal()
+ $('#ok').disabled=false;$('#ok').textContent=ok;submit=fn;dialog.showModal()
 }
 $('#close').onclick=$('#cancel').onclick=()=>dialog.close()
 $('form').onsubmit=async e=>{
@@ -50,8 +50,8 @@ function render(){
  const divider=last!==m.source?'<div class="stamp">──　'+esc(m.source)+'　──</div>':''
  last=m.source
  return divider+'<article class="'+m.role+'">'+(m.role==='user'?'':'<strong>'+esc(m.source)+'</strong>')+'<div>'+esc(m.text)+'</div></article>'
- }).join('')||'<div class="empty"><div class="logo">◈</div><h1>'+esc(t.name)+'</h1><p>在同一个任务里切换平台，保留对话、项目资料和进度。</p><div class="cards"><button id="startImport"><strong>⇩　从 Codex 继续</strong><small>选择已有会话，导入文字记录</small></button><button id="startContext"><strong>☷　补充项目背景</strong><small>添加共享记忆、文件和任务进度</small></button></div></div>'
- if($('#startImport')){$('#startImport').onclick=()=>$('#import').click();$('#startContext').onclick=()=>$('#context').click()}
+ }).join('')||'<div class="empty"><div class="logo">◈</div><div class="eyebrow">任务工作区</div><h1>'+esc(t.name)+'</h1><p>选择已有的客户端会话继续工作，或直接在下方输入新问题。</p><div class="cards"><button id="startImport"><strong>从 Codex 继续　↗</strong><small>导入历史或跟进新消息</small></button><button id="startBuddy"><strong>关联 WorkBuddy　↗</strong><small>支持 WorkBuddy 和 AI 版</small></button><button id="startContext"><strong>补充项目背景　＋</strong><small>添加文件、记忆与进度</small></button></div></div>'
+ if($('#startImport')){$('#startImport').onclick=()=>importClient('Codex',true);$('#startBuddy').onclick=()=>importClient('WorkBuddy',true);$('#startContext').onclick=()=>$('#context').click()}
  area.scrollTop=area.scrollHeight;update()
 }
 function update(){
@@ -64,6 +64,7 @@ function update(){
  syncBadge()
  updateBudget()
  libraryBadge()
+ renderClients()
 }
 $('nav').onclick=e=>{
  const d=e.target.dataset
@@ -132,7 +133,7 @@ $('#send').onclick=async()=>{
  if(!q&&!t.messages.length&&!t.notes&&!p.memory)return toast('请先输入任务或导入记录')
  const plan=planContext(p,t,q,t.policy)
  const {prompt,messages}=plan
- if(plan.over&&!(canFill()&&t.web?.[name]?.active&&t.web[name].url)){
+ if(plan.over&&!(canFill()&&t.web?.[name]?.active&&t.web[name].url)&&!(buddy(name)&&localSources(t).some(s=>s.client===name&&s.active&&s.through))){
   $('#budget').click()
   return
  }
@@ -142,15 +143,19 @@ $('#send').onclick=async()=>{
  input.value='';render();return save()
  }
  if(!/API|CLI/.test(name)){
+ let desktopPlan
  modal('交接至 '+name,'<p>'+describePlan(plan)+'。复制后请在目标聊天粘贴发送。</p><textarea id="preview" rows="12" readonly></textarea><label><input id="launch" type="checkbox" checked style="width:auto"> 同时打开目标平台</label>','复制交接内容',async()=>{
- if(plan.over)throw Error('超出预算，请调整迁移设置')
- await navigator.clipboard.writeText(prompt)
+ const delivery=desktopPlan?.()||{plan}
+ if(delivery.plan.over)throw Error('超出预算，请调整迁移设置')
+ await navigator.clipboard.writeText(delivery.plan.prompt)
  const launch=$('#launch').checked
+ if(buddy(name))await rememberDelivery(target,name,delivery.plan.prompt,delivery.id,delivery.context,delivery.through)
  target.pending=name;await commit(name);dialog.close()
  if(launch)await api('launch',{name})
  toast('已复制，请到 '+name+' 粘贴并发送')
  })
  $('#preview').value=prompt
+ if(buddy(name))desktopPlan=buddyPreview(name,q,plan)
  if(canFill()){
   $('#launch').parentElement.hidden=true
   $('#launch').checked=false

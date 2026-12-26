@@ -5,6 +5,7 @@ function describePlan(plan){
 function updateBudget(){
  if(!t)return
  const plan=planContext(p,t,input.value.trim(),t.policy)
+ renderBudget(plan)
  $('#budget').textContent=modes[plan.mode]+' · ≈ '+fmt(plan.tokens)+' tokens'
  $('#budget').classList.toggle('over',plan.over)
  $('#budget').title=describePlan(plan)
@@ -47,8 +48,8 @@ $('#budget').onclick=()=>{
   $('#planText').value=plan.prompt
   $('#stats').textContent=describePlan(plan)
   $('#stats').classList.toggle('over',plan.over)
-  $('progress').max=Math.max(1,cfg.budget)
-  $('progress').value=plan.tokens
+  $('#fields progress').max=Math.max(1,cfg.budget)
+  $('#fields progress').value=plan.tokens
   $('#skip').textContent=plan.skipped.length?'未包含的文件：'+plan.skipped.join('、'):''
  }
  $('.modes').onclick=e=>{if(e.target.dataset.mode){cfg.mode=e.target.dataset.mode;preview()}}

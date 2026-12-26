@@ -12,18 +12,20 @@ async function pullCodex(target,source){
  if(running.has(source)||failed)return
  running.add(source)
  try{
-  const result=await api('sessions',{id:source.id,cursor:source.cursor})
+  const result=await api('sessions',{id:source.id,cursor:source.cursor,client:source.client})
   if(target.codex[source.id]!==source||!source.active)return
   problems.delete(source)
   if(source.cursor.offset!==result.cursor.offset){
-   target.messages.push(...result.messages)
+   const additions=await desktopMessages(target,source,result.messages)
+   if(target.codex[source.id]!==source||!source.active)return
+   target.messages.push(...additions)
    source.cursor=result.cursor
    source.updated=Date.now()
    await save()
    if(target===t&&result.messages.length)render()
   }
  }catch(e){problems.set(source,e.message)}
- finally{running.delete(source);syncBadge()}
+ finally{running.delete(source);syncBadge();renderClients()}
 }
 function pollCodex(){
  if(!state||failed)return
@@ -33,11 +35,13 @@ function pollCodex(){
   }
  }
 }
-$('#import').onclick=async()=>{
- const rows=await api('sessions')
- if(!rows.length)return toast('未发现本地 Codex 会话')
+$('#import').onclick=()=>importClient('Codex')
+async function importClient(client,connect=false){
+ const target=t
+ const rows=await api('sessions',{client})
+ if(t!==target)return
  const attached=id=>allTasks().find(item=>item.codex?.[id])
- modal('导入 Codex 会话','<p>只读取消息文字。可按标题或工作目录搜索，已导入的会话会继续读取新增内容。</p><input id="search" placeholder="搜索标题或目录"><select id="sessions" size="7" required></select><small id="location"></small><label><input type="checkbox" checked id="newtask"> 在当前项目新建任务</label><label><input type="checkbox" checked id="follow"> 工作空间打开时每 15 秒同步这条会话</label>','导入',async()=>{
+ modal('客户端会话','<div id="clients" class="modes"></div><p>同步用户和助手的文字，不导入工具日志、附件和内部状态。相同目录的会话优先显示。</p><input id="search" placeholder="搜索标题或目录"><select id="sessions" size="7" required></select><small id="location"></small><label><input type="checkbox" checked id="newtask"> 在当前项目新建任务</label><label><input type="checkbox" checked id="follow"> 工作空间打开时每 15 秒同步这条会话</label><label><input type="checkbox" id="tail"> 仅同步今后的消息，跳过已有记录</label>','导入',async()=>{
   const id=$('#sessions').value,row=rows.find(r=>r.id===id)
   const existing=attached(id)
   const follow=$('#follow').checked
@@ -51,12 +55,14 @@ $('#import').onclick=async()=>{
    if(problems.has(entry))throw Error(problems.get(entry))
    return
   }
-  const {cursor,messages}=await api('sessions',{id})
+  const tail=$('#tail').checked
+  if(tail&&!follow)throw Error('仅同步新消息时，请启用自动同步')
+  const {cursor,messages}=await api('sessions',{id,client,tail})
   if(!messages.length&&!follow)throw Error('当前没有可导入的消息')
   const fresh=$('#newtask').checked
   const dest=fresh?task(row.name):t
   // A v0.2 manual import may already contain the original prefix.
-  const previous=dest.messages.filter(m=>m.source==='Codex')
+  const previous=dest.messages.filter(m=>m.source===client)
   let skip=0
   if(!fresh&&!Object.keys(dest.codex||{}).length&&previous.length){
    for(let i=0;i<previous.length;i++){
@@ -65,24 +71,37 @@ $('#import').onclick=async()=>{
     if(k>=2||k===messages.length||k===previous.length)skip=Math.max(skip,k)
    }
   }
-  dest.messages.push(...messages.slice(skip))
   dest.codex??={}
-  dest.codex[id]={...row,cursor,active:follow,updated:Date.now()}
+  const entry={...row,cursor,active:follow,updated:Date.now()}
+  const additions=await desktopMessages(dest,entry,messages.slice(skip))
+  dest.messages.push(...additions)
+  dest.codex[id]=entry
+  if(fresh)dest.platform=client==='Codex'?'Codex CLI':client
   if(fresh){p.tasks.unshift(dest);await select(state.i,0)}
   else{render();await save()}
  })
+ wideDialog()
+ $('#newtask').checked=!connect
+ for(const name of ['Codex','WorkBuddy','WorkBuddy AI']){
+  const b=actionButton(name,()=>importClient(name,connect))
+  b.classList.toggle('active',name===client)
+  $('#clients').append(b)
+ }
  const list=$('#sessions')
  list.onchange=()=>{
   const row=rows.find(r=>r.id===list.value),owner=attached(list.value)
-  $('#location').textContent=row?.cwd||'未记录目录'
+  $('#location').textContent=row?[row.cwd||'未记录目录',timeLabel(row.modified),row.session].join(' · '):'没有匹配的本地会话'
   $('#newtask').disabled=!!owner
+  $('#tail').disabled=!!owner
+  $('#ok').disabled=!row
   $('#ok').textContent=owner?'更新原任务':'导入'
  }
  const directories=new Set(p.tasks.flatMap(a=>Object.values(a.codex||{}).map(c=>c.cwd)).filter(Boolean))
+ if(p.root)directories.add(p.root)
  const match=r=>r.cwd&&(directories.has(r.cwd)||r.cwd.split(/[\\/]/).at(-1)===p.name)
- rows.sort((a,b)=>Number(!!match(b))-Number(!!match(a)))
+ rows.sort((a,b)=>Number(!!match(b))-Number(!!match(a))||b.modified-a.modified)
  const filter=()=>{
-  list.innerHTML=rows.filter(r=>(r.name+' '+r.cwd).toLowerCase().includes($('#search').value.toLowerCase())).map(r=>'<option value="'+esc(r.id)+'">'+(attached(r.id)?'已导入 · ':match(r)?'同目录 · ':'')+esc(r.name)+' · '+r.id.slice(8,18)+'</option>').join('')
+  list.innerHTML=rows.filter(r=>(r.name+' '+r.cwd+' '+r.session).toLowerCase().includes($('#search').value.toLowerCase())).map(r=>'<option value="'+esc(r.id)+'">'+(attached(r.id)?'已导入 · ':match(r)?'同目录 · ':'')+esc(r.name)+' · '+new Date(r.modified).toLocaleDateString()+'</option>').join('')
   if(list.length)list.selectedIndex=0
   list.onchange()
  }
@@ -90,10 +109,10 @@ $('#import').onclick=async()=>{
 }
 
 $('#sync').onclick=()=>{
- modal('同步管理','<p>只同步已授权的来源。暂停保留记录，解除关联不会删除已有消息。网页同步需要保持两个标签页打开。</p><div id="sources"></div><button type="button" id="connect">＋ 选择 Codex 会话</button>','完成',()=>{})
+ modal('同步管理','<p>只同步已授权的来源。暂停保留记录，解除关联不会删除已有消息。网页同步需要保持两个标签页打开。</p><div id="sources"></div><button type="button" id="connect">＋ 关联客户端会话</button>','完成',()=>{})
  $('#cancel').hidden=true
  dialog.addEventListener('close',()=>$('#cancel').hidden=false,{once:true})
- $('#connect').onclick=()=>{dialog.close();$('#import').click()}
+ $('#connect').onclick=()=>{dialog.close();importClient(defaultClient(),true)}
  const refresh=()=>{
   const list=$('#sources')
   list.replaceChildren()
@@ -102,11 +121,11 @@ $('#sync').onclick=()=>{
     const web=kind==='web'
     const card=document.createElement('div')
     card.className='source'
-    card.innerHTML='<b>'+esc(web?key:'Codex · '+source.name)+'</b><small>'+esc(web?source.url||'等待确认发送后识别会话地址':source.cwd||source.id)+'</small><small>'+esc(problems.get(source)||((source.active?'已启用':'已暂停')+' · 上次写入 '+timeLabel(source.updated)))+'</small>'
+    card.innerHTML='<b>'+esc(web?key:(source.client||'Codex')+' · '+source.name)+'</b><small>'+esc(web?source.url||'等待确认发送后识别会话地址':source.cwd||source.id)+'</small><small>'+esc(problems.get(source)||((source.active?'已启用':'已暂停')+' · 上次写入 '+timeLabel(source.updated)))+'</small>'
     function action(title,fn){
      const btn=document.createElement('button')
      btn.type='button';btn.textContent=title
-     btn.onclick=async()=>{btn.disabled=true;try{await fn();refresh();syncBadge()}catch(e){toast(e.message)}finally{btn.disabled=false}}
+     btn.onclick=async()=>{btn.disabled=true;try{await fn();refresh();syncBadge();renderClients()}catch(e){toast(e.message)}finally{btn.disabled=false}}
      card.append(btn)
     }
     action(source.active?'暂停':'恢复',async()=>{
@@ -120,6 +139,8 @@ $('#sync').onclick=()=>{
      dialog.close()
     })
     if(!web&&source.active)action('立即同步',()=>pullCodex(t,source))
+    if(!web&&source.client?.startsWith('WorkBuddy'))action('打开客户端',()=>api('launch',{name:source.client}))
+    if(!web&&(!source.client||source.client==='Codex')&&source.active)action('在原会话续聊',()=>resumeCodex(source))
     action('解除关联',async()=>{
      if(!confirm('解除此来源？本地历史将保留。'))return
      delete t[kind][key];problems.delete(source)

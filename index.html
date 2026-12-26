@@ -1,24 +1,31 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="hub" content="__TOKEN__">
-<title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css">
+<title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css">
 <body><aside>
-<div class="brand"><b>◈</b> ContextHub <small>0.3.3</small></div>
+<div class="brand"><b>◈</b> ContextHub <small>0.4</small></div>
 <button class="primary" id="add">＋　新建项目</button>
 <button id="searchAll">⌕　全局搜索　 Ctrl K</button>
 <button id="library">▱　项目目录</button>
 <div class="caption">我的项目</div><nav></nav>
-<button id="facts">◇　任务记忆</button><button id="import">⇩　导入 Codex 会话</button><button id="settings">⚙　API 设置</button>
+<button id="import">⇩　客户端会话</button><button id="facts">◇　任务记忆</button><button id="settings">⚙　API 设置</button>
 <button id="extension">◇　安装 Chrome 扩展</button><div id="saved">本机工作空间</div></aside>
 <main>
-<header><span id="crumb"></span><button id="snapshots">任务快照</button><button id="sync">同步管理</button><button id="edit" title="修改任务名称和状态">编辑任务</button><button id="context">☷　共享上下文</button></header>
+<header><button id="menu" title="切换项目栏">☰</button><span id="crumb"></span><button id="snapshots">任务快照</button><button id="sync">同步管理</button><button id="edit" title="修改任务名称和状态">编辑任务</button><button id="context">☷　共享上下文</button><button id="toggleRail" title="切换任务概览">◫</button></header>
 <section></section>
 <footer><div id="pending"></div>
 <div class="composer"><textarea id="input" rows="3" placeholder="输入下一步任务，或直接交接已有记录…" maxlength="100000"></textarea>
 <div class="bar"><select id="platform" aria-label="切换平台">
-<optgroup label="Chrome · 网页交接"><option>Gemini</option><option>Qwen</option><option>ChatGPT Web</option></optgroup><optgroup label="桌面 · 复制交接"><option>ChatGPT</option><option>WorkBuddy</option></optgroup>
+<optgroup label="Chrome · 网页交接"><option>Gemini</option><option>Qwen</option><option>ChatGPT Web</option></optgroup><optgroup label="桌面 · 复制交接"><option>ChatGPT</option><option>WorkBuddy</option><option>WorkBuddy AI</option></optgroup>
 <optgroup label="直接对话"><option>Codex CLI</option><option>OpenAI API</option><option>Gemini API</option><option>Qwen API</option></optgroup></select>
 <button id="attach" title="加入项目文本文件">＋ 文件</button><button id="budget" title="迁移模式、Token 预算和预览">迁移设置</button><span id="count"></span><button id="send" class="primary"></button></div></div>
 <div class="bar bottom"><button id="record">↳ 录入平台回复</button><span id="hint"></span><button id="export">导出任务 ↓</button></div></footer>
 </main>
+<div id="rail">
+ <div class="railTitle"><strong>任务概览</strong><button id="closeRail" title="收起">✕</button></div>
+ <div class="railGroup"><small>当前平台</small><b id="railName"></b><div id="railInfo"></div><button id="openClient">打开客户端 ↗</button></div>
+ <div class="railGroup"><small>输入预算</small><button id="railBudget"></button><progress id="meter"></progress><div id="railCounts"></div></div>
+ <div class="railGroup"><small>会话来源</small><div id="connections"></div><button id="linkClient">＋ 关联客户端会话</button><button hidden id="lastReply">查看 Codex 暂存回复</button></div>
+ <div class="railGroup"><small>项目资料</small><button id="railFiles"></button><button id="railMemory"></button></div>
+</div>
 <dialog><form><div class="bar"><h2></h2><button type="button" id="close">✕</button></div><div id="fields"></div><div class="actions"><button type="button" id="cancel">取消</button><button class="primary" id="ok">保存</button></div></form></dialog>
-<div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="sync.js"></script></body></html>
+<div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="sync.js"></script></body></html>
