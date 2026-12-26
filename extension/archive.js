@@ -1,0 +1,74 @@
+async function fingerprint(role,text){
+ const bytes=new TextEncoder().encode(role+':'+text.replace(/\s+/g,''))
+ const result=await crypto.subtle.digest('SHA-256',bytes)
+ return Array.from(new Uint8Array(result),n=>n.toString(16).padStart(2,'0')).join('')
+}
+
+function visibleMessages(name,visible){
+ const [users,answers]={
+  'ChatGPT Web':['[data-message-author-role="user"]','[data-message-author-role="assistant"]'],
+  Gemini:['user-query','model-response'],
+  Qwen:['.qwen-chat-message-user,.chat-user-message,[data-role="user"],.user-message-body','.qwen-chat-message-assistant,.chat-assistant-message,[data-role="assistant"],.response-message-body']
+ }[name]
+ const selector=users+','+answers
+ const result=[]
+ for(const node of document.querySelectorAll(selector)){
+  if(node.parentElement.closest(selector)||!visible(node))continue
+  const role=node.matches(users)?'user':'assistant'
+  const el=node.querySelector(role==='user'?'.query-text,.whitespace-pre-wrap,.user-message-body':'.markdown,message-content,.response-message-body')||node
+  const text=el.innerText.trim()
+  if(text)result.push({role,text})
+ }
+ return result
+}
+
+function watchConversation(job,send,say,visible){
+ let previous='',since=0,working=false,known=job.url
+ const timer=setInterval(async()=>{
+  if(working||job.prompt)return
+  const url=location.origin+location.pathname
+  if(known&&known!==url){
+   say('已离开关联会话，停止归档。请从同步管理重新打开。')
+   clearInterval(timer);return
+  }
+  if(!known&&!/^\/(app|chat|c)\/[A-Za-z0-9_-]+\/?$/.test(location.pathname))return
+  const streaming=document.querySelector('[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="停止生成"],.result-streaming,[data-is-streaming="true"]')
+  if(streaming&&visible(streaming)){since=Date.now();return}
+  const rows=visibleMessages(job.name,visible)
+  if(!rows.length)return
+  const signature=JSON.stringify(rows)
+  if(previous!==signature){previous=signature;since=Date.now();return}
+  if(!since||Date.now()-since<3500)return
+  working=true
+  try{
+   const hashes=await Promise.all(rows.map(m=>fingerprint(m.role,m.text)))
+   // Anchor the transcript to the submitted prompt. Never import pre-existing turns.
+   let start=0
+   if(job.anchor){
+    const [index,hash]=job.anchor.split(':')
+    const matches=hashes.flatMap((h,i)=>h===hash?[i]:[])
+    if(hashes[+index]===hash)start=+index+1
+    else if(matches.length===1)start=matches[0]+1
+    else {say('未能确认上次同步的位置，请加载历史记录后重试。');return}
+   }
+   if(job.echo){
+    const echo=hashes.indexOf(job.echo,start)
+    if(echo===-1){say('等待识别发送的原文。若网页折叠或改写了内容，请展开或手动录入。');return}
+    if(!known)start=echo
+    rows[echo]={echo:true}
+   }else if(!job.anchor)return
+   if(start>=rows.length){since=0;return}
+   if(location.origin+location.pathname!==url)return
+   const anchor=(rows.length-1)+':'+hashes.at(-1)
+   const result=await send({action:'archive',url,events:rows.slice(start),prior:job.anchor,anchor})
+   if(!result?.ok){
+    say(result?.error||'工作空间暂未连接')
+    if(result?.stop)clearInterval(timer)
+    since=Date.now();return
+   }
+   known=url;job.anchor=anchor;job.echo=null;since=0
+   say('已同步至原任务 · '+new Date().toLocaleTimeString()+'。继续在本对话中聊天即可。')
+  }catch{say('无法联系原任务，请检查工作空间。');since=Date.now()}
+  finally{working=false}
+ },1000)
+}

@@ -61,6 +61,9 @@ function update(){
  $('#hint').textContent=direct?'将发送完整任务与项目资料 · Ctrl + Enter':canFill()?'扩展已连接 · 可自动填入网页':'复制后在目标平台粘贴 · Ctrl + Enter'
  $('#count').textContent=t.messages.length+' 条消息 · '+p.files.length+' 个文件'
  $('#pending').textContent=t.pending?'已准备交接至 '+t.pending+'，收到回答后可录入平台回复。':''
+ syncBadge()
+ updateBudget()
+ libraryBadge()
 }
 $('nav').onclick=e=>{
  const d=e.target.dataset
@@ -82,7 +85,7 @@ $('#edit').onclick=()=>{
 platform.onchange=()=>{t.platform=platform.value;update();save()}
 $('#context').onclick=()=>{
  let files=[...p.files]
- modal('共享上下文','<label>项目记忆 · 所有任务共享</label><textarea id="memory" rows="4" placeholder="研究背景、约束、偏好…"></textarea><label>当前任务进度与决策</label><textarea id="notes" rows="4" placeholder="已完成什么，下一步要做什么…"></textarea><label>项目文件 · UTF-8 文本快照</label><input type="file" multiple id="files"><small>单个文件最多 512 KB。每次交接或调用模型都会包含全部文件正文，请勿加入密钥。</small><div id="list"></div>','保存',()=>{
+ modal('共享上下文','<label>项目记忆 · 所有任务共享</label><textarea id="memory" rows="4" placeholder="研究背景、约束、偏好…"></textarea><label>当前任务进度与决策</label><textarea id="notes" rows="4" placeholder="已完成什么，下一步要做什么…"></textarea><label>项目文件 · UTF-8 文本快照</label><input type="file" multiple id="files"><small>单个文件最多 512 KB。文件可能随上下文发送，请勿加入密钥。</small><div id="list"></div>','保存',()=>{
  p.memory=$('#memory').value;t.notes=$('#notes').value;p.files=files;update();return save()
  })
  $('#memory').value=p.memory;$('#notes').value=t.notes
@@ -99,17 +102,6 @@ $('#context').onclick=()=>{
  }
 }
 $('#attach').onclick=()=>{$('#context').click();$('#files').click()}
-$('#import').onclick=async()=>{
- const rows=await api('sessions')
- if(!rows.length)return toast('未发现本地 Codex 会话')
- modal('导入 Codex 会话','<p>只追加选中会话的用户与助手文字。工具日志、附件和内部状态不导入。</p><input id="search" placeholder="搜索标题"><select id="sessions" size="8" required></select><label><input style="width:auto" type="checkbox" checked id="newtask"> 在当前项目新建同名任务</label>','导入',async()=>{
- const id=$('#sessions').value,messages=await api('sessions',{id})
- if($('#newtask').checked){p.tasks.unshift(task(rows.find(r=>r.id===id).name));p.tasks[0].messages=messages;await select(state.i,0)}
- else{t.messages=t.messages.concat(messages);render();await save()}
- })
- const filter=()=>{$('#sessions').innerHTML=rows.filter(r=>r.name.toLowerCase().includes($('#search').value.toLowerCase())).map(r=>'<option value="'+esc(r.id)+'">'+esc(r.name)+' · '+r.id.slice(8,18)+'</option>').join('')}
- $('#search').oninput=filter;filter()
-}
 const provider=()=>t.platform.split(' ')[0]
 $('#settings').onclick=()=>{
  modal('API 设置','<p>使用服务商 API 额度。密钥只在当前页面内存中保存，刷新后需重新输入。</p><select id="service"><option>OpenAI</option><option>Gemini</option><option>Qwen</option></select><small id="region"></small>'+field('模型 ID（按服务商控制台填写）','model')+'<label>API Key<input type="password" autocomplete="off" id="key" required></label>','保存并切换',()=>{
@@ -126,15 +118,6 @@ function background(){
 function pack(question){
  return [background(),'对话记录',...t.messages.map(m=>'【'+(m.role==='user'?'用户':m.source)+'】\n'+m.text),'当前请求：'+(question||'请根据以上记录继续当前任务。')].join('\n\n')
 }
-function chatMessages(question){
- const messages=[{role:'user',content:background()}]
- for(const m of [...t.messages,{role:'user',text:question||'请根据以上记录继续当前任务。'}]){
- const last=messages.at(-1)
- if(last.role===m.role)last.content+='\n\n'+m.text
- else messages.push({role:m.role,content:m.text})
- }
- return messages
-}
 $('#export').onclick=()=>{
  const a=document.createElement('a');a.download=t.name+'.txt';a.href=URL.createObjectURL(new Blob([pack('')],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 }
@@ -147,13 +130,20 @@ $('#record').onclick=()=>{
 $('#send').onclick=async()=>{
  const q=input.value.trim(),name=t.platform,who=provider(),target=t
  if(!q&&!t.messages.length&&!t.notes&&!p.memory)return toast('请先输入任务或导入记录')
- const prompt=pack(q)
+ const plan=planContext(p,t,q,t.policy)
+ const {prompt,messages}=plan
+ if(plan.over&&!(canFill()&&t.web?.[name]?.active&&t.web[name].url)){
+  $('#budget').click()
+  return
+ }
  function commit(source){
- if(q)target.messages.push({role:'user',text:q,source})
+ if(q&&!commit.done)target.messages.push({role:'user',text:q,source})
+ commit.done=true
  input.value='';render();return save()
  }
  if(!/API|CLI/.test(name)){
- modal('交接至 '+name,'<p>'+prompt.length+' 字符 · 包含全部记录及项目文件。确认后复制到系统剪贴板，请在目标聊天中按 Ctrl + V 并发送。</p><textarea id="preview" rows="12" readonly></textarea><label><input id="launch" type="checkbox" checked style="width:auto"> 同时打开目标平台</label>','复制交接内容',async()=>{
+ modal('交接至 '+name,'<p>'+describePlan(plan)+'。复制后请在目标聊天粘贴发送。</p><textarea id="preview" rows="12" readonly></textarea><label><input id="launch" type="checkbox" checked style="width:auto"> 同时打开目标平台</label>','复制交接内容',async()=>{
+ if(plan.over)throw Error('超出预算，请调整迁移设置')
  await navigator.clipboard.writeText(prompt)
  const launch=$('#launch').checked
  target.pending=name;await commit(name);dialog.close()
@@ -162,7 +152,6 @@ $('#send').onclick=async()=>{
  })
  $('#preview').value=prompt
  if(canFill()){
-  $('#fields p').textContent=prompt.length+' 字符 · 含全部记录和项目文件。自动填入会把资料放入新网页，网站可立即读取。请保持本页打开，核对后自行发送。'
   $('#launch').parentElement.hidden=true
   $('#launch').checked=false
   $('#ok').textContent='仅复制'
@@ -170,23 +159,29 @@ $('#send').onclick=async()=>{
   const fill=document.createElement('button')
   fill.type='button';fill.className='primary';fill.id='autoFill';fill.textContent='打开并填入'
   $('#fields').append(fill)
+  const prepare=setupSyncPreview(name,q,plan)
   fill.onclick=async()=>{
    fill.disabled=true
+   $('#ok').disabled=true
    const id=crypto.randomUUID()
    try{
-    target.links??={}
-    target.links[id]=name
+    const job=await prepare(id)
+    if(!job.sync){
+     target.links??={}
+     target.links[id]=name
+    }
     target.pending=name
     await commit(name)
-    await openWeb({id,name,prompt})
+    await openWeb(job)
     dialog.close()
-   }catch(err){toast(err.message+'。问题已保留，请使用仅复制。')}
+   }catch(err){toast(err.message+'。请使用仅复制。')}
+   finally{$('#ok').disabled=false}
   }
  }
  return
  }
  if(who!=='Codex'&&!keys[who])return $('#settings').click()
- const model=state.models[who],source=model?who+' · '+model:name,messages=chatMessages(q)
+ const model=state.models[who],source=model?who+' · '+model:name
  busy=true
  try{
  await commit(source)
@@ -204,7 +199,11 @@ async function init(){
 let linked=false
 const canFill=()=>linked&&['ChatGPT Web','Qwen','Gemini'].includes(t.platform)
 const emit=(type,data)=>document.dispatchEvent(new CustomEvent('hub:'+type,{detail:JSON.stringify(data)}))
-document.addEventListener('hub:ready',()=>{
+document.addEventListener('hub:ready',e=>{
+ if(JSON.parse(e.detail)!=='0.3.1'){
+  $('#extension').textContent='◇　请重新加载扩展'
+  return
+ }
  linked=true
  $('#extension').textContent='◈　Chrome 扩展已连接'
  if(t)update()
@@ -240,8 +239,6 @@ document.addEventListener('hub:return',async e=>{
   ack({ok:true});toast('回答已保存到「'+task.name+'」')
  }catch{ack({error:'保存未成功，请保留回答并刷新原窗口后重试'})}
 })
-$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web → 预览交接 → 打开并填入。网页上确认发送后，点击「提取回答」，核对后保存到原任务。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
+$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web → 预览交接 → 勾选关联并自动归档 → 打开并填入。核对发送后，使用「同步管理」恢复原会话。未勾选时可手动提取回答。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
 $('#extension').addEventListener('click',()=>$('#folder').value=String.raw`D:\研究项目\多平台共享上下文\extension`)
 dialog.addEventListener('close',()=>$('#ok').className='primary')
-emit('ping')
-init()

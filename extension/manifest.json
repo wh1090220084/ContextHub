@@ -1,12 +1,12 @@
 {
  "manifest_version":3,
  "name":"ContextHub 网页交接",
- "version":"0.2.0",
+ "version":"0.3.1",
  "description":"从本机 ContextHub 打开指定 AI 网页，填入任务并将确认的回答带回原任务。",
  "permissions":["storage"],
  "background":{"service_worker":"worker.js"},
  "content_scripts":[
   {"matches":["http://127.0.0.1/*"],"js":["bridge.js"],"run_at":"document_start"},
-  {"matches":["https://chatgpt.com/*","https://gemini.google.com/*","https://chat.qwen.ai/*"],"js":["web.js"]}
+  {"matches":["https://chatgpt.com/*","https://gemini.google.com/*","https://chat.qwen.ai/*"],"js":["archive.js","web.js"]}
  ]
 }

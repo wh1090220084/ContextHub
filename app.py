@@ -1,4 +1,7 @@
 import json, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, urllib.request, urllib.error, webbrowser
+import hashlib
+import project_index
+import zlib
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -17,10 +20,17 @@ def db():
     con.commit()
     return con
 
-def sessions(sid=None):
+def workspace_dir(f):
+    try:
+        with f.open("rb") as stream:
+            row=json.loads(stream.readline(1048576))
+            return row.get("payload",{}).get("cwd","") if row.get("type")=="session_meta" else ""
+    except (OSError,ValueError): return ""
+
+def sessions(sid=None,cursor=None):
     names = {}
     index = HOME/"session_index.jsonl"
-    if index.exists():
+    if sid is None and index.exists():
         for line in index.read_text("utf8").splitlines():
             try:
                 r = json.loads(line)
@@ -28,14 +38,28 @@ def sessions(sid=None):
             except (ValueError,KeyError): pass
     files = sorted((HOME/"sessions").rglob("rollout-*.jsonl"),reverse=True)
     if sid is None:
-        return [dict(id=f.stem,name=names.get(f.stem[-36:]) or f.stem[8:27]) for f in files]
+        return [dict(id=f.stem,name=names.get(f.stem[-36:]) or f.stem[8:27],cwd=workspace_dir(f)) for f in files]
     f = next((f for f in files if f.stem == sid),None)
     if not f: raise ValueError("未找到会话")
     out,items = [],[]
-    with f.open(encoding="utf8") as stream:
-        for line in stream:
+    cursor=cursor or {}
+    offset=cursor.get("offset",0)
+    with f.open("rb") as stream:
+        def anchor(pos):
+            stream.seek(max(0,pos-512))
+            return hashlib.sha256(stream.read(min(pos,512))).hexdigest()
+        if offset and (f.stat().st_size<offset or anchor(offset)!=cursor.get("anchor")):
+            raise ValueError("源文件已重写，请核对后重新关联")
+        stream.seek(offset)
+        while True:
+            line=stream.readline()
+            if not line: break
             try: r = json.loads(line)
-            except ValueError: continue
+            except ValueError:
+                if not line.endswith(b"\n"): break
+                offset=stream.tell()
+                continue
+            offset=stream.tell()
             p = r.get("payload",{})
             if r.get("type")=="event_msg" and p.get("type")=="item_completed":
                 item = p.get("item",{})
@@ -45,9 +69,9 @@ def sessions(sid=None):
                         items.append(dict(role="user" if item["type"]=="UserMessage" else "assistant",source="Codex",text=text))
             if r.get("type")=="event_msg" and p.get("type") in ("user_message","agent_message") and p.get("message"):
                 out.append(dict(role="user" if p["type"]=="user_message" else "assistant",source="Codex",text=p["message"]))
-    if items: return items
-    if not out: raise ValueError("没有可导入的文字消息")
-    return out
+        mode="items" if items else cursor.get("mode","legacy")
+        return dict(messages=items if mode=="items" else out,
+                    cursor=dict(offset=offset,anchor=anchor(offset),mode=mode))
 
 def generate(d):
     prompt = d["prompt"]
@@ -74,6 +98,22 @@ def generate(d):
         raise ValueError(f"API 返回 {e.code}，请检查密钥、模型名称、区域和额度")
 
 def route(path,d):
+    if path=="/index": return project_index.handle(DATA,d)
+    if path=="/snapshots":
+        with db() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY, owner TEXT, title TEXT, created TEXT, body BLOB)")
+            owner=d["owner"]
+            if d["action"]=="create":
+                payload=zlib.compress(json.dumps(d["task"],ensure_ascii=False).encode())
+                return c.execute("INSERT INTO snapshots(owner,title,created,body) VALUES(?,?,datetime('now'),?)",
+                                 (owner,d["title"],payload)).lastrowid
+            if d["action"]=="list":
+                return [dict(id=i,title=title,created=date) for i,title,date in c.execute(
+                    "SELECT id,title,created FROM snapshots WHERE owner=? ORDER BY id DESC",(owner,))]
+            if d["action"]=="read":
+                row=c.execute("SELECT body FROM snapshots WHERE owner=? AND id=?",(owner,d["id"])).fetchone()
+                if row: return json.loads(zlib.decompress(row[0]))
+            raise ValueError("未找到快照")
     if path=="/state":
         with db() as c:
             rev,body = c.execute("SELECT rev,body FROM workspace").fetchone()
@@ -83,7 +123,7 @@ def route(path,d):
             if not c.execute("UPDATE workspace SET body=?,rev=rev+1 WHERE rev=?",(json.dumps(d["state"],ensure_ascii=False),d["rev"])).rowcount:
                 raise ValueError("其他窗口已修改数据，请复制未保存内容后刷新")
             return d["rev"]+1
-    if path=="/sessions": return sessions(d.get("id"))
+    if path=="/sessions": return sessions(d.get("id"),d.get("cursor"))
     if path=="/generate": return generate(d)
     if path=="/launch":
         name = d["name"]
@@ -107,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
     def valid(self):
         return self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}"
     def do_GET(self):
-        kind={"/":"text/html","/app.js":"text/javascript","/style.css":"text/css"}.get(self.path)
+        kind={"/":"text/html","/app.js":"text/javascript","/sync.js":"text/javascript","/memory.js":"text/javascript","/planner.js":"text/javascript","/library.js":"text/javascript","/style.css":"text/css"}.get(self.path)
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
     def do_POST(self):

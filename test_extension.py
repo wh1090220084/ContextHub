@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         url=r.request.url
         if url.startswith('http://127.0.0.1:'):return r.continue_()
         for name,html in fixtures.items():
-            if url==app.SITES[name]:return r.fulfill(content_type='text/html',body=html)
+            if url==app.SITES[name] or url==app.SITES[name]+'/thread1':
+                return r.fulfill(content_type='text/html',body=html)
         r.abort()
     ctx.route('**/*',route)
     hub=ctx.pages[0]
@@ -65,5 +66,45 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         web.close()
     hub.reload()
     assert hub.locator('article').count()==6 or hub.wait_for_selector('article:nth-of-type(6)')
+    hub.select_option('#platform','Gemini')
+    hub.fill('#input','sync first')
+    hub.click('#send')
+    hub.check('#autoSync')
+    with ctx.expect_page() as first:
+        hub.click('#autoFill')
+    web=first.value
+    web.get_by_text('已填入',exact=False).wait_for()
+    web.evaluate("""()=>{
+        history.pushState({},'', '/app/thread1')
+        const first=document.createElement('user-query')
+        first.innerText=document.querySelector('[contenteditable]').innerText
+        document.body.appendChild(first)
+        document.body.insertAdjacentHTML('beforeend','<model-response>synced answer</model-response>')
+    }""")
+    hub.get_by_text('synced answer',exact=True).wait_for(timeout=14000)
+    assert hub.locator('article').count()==8
+    web.evaluate("""()=>document.body.insertAdjacentHTML('beforeend','<user-query>follow up</user-query><model-response>second reply</model-response>')""")
+    hub.get_by_text('second reply',exact=True).wait_for(timeout=14000)
+    assert hub.locator('article').count()==10
+    web.evaluate("""()=>{history.pushState({},'', '/app/other');document.body.insertAdjacentHTML('beforeend','<model-response>wrong task</model-response>')}""")
+    web.get_by_text('已离开关联会话',exact=False).wait_for()
+    web.close()
+    hub.reload()
+    hub.wait_for_selector('article:nth-of-type(10)')
+    hub.click('#record')
+    hub.fill('#source','Qwen')
+    hub.fill('#reply','external news')
+    hub.click('#ok')
+    hub.wait_for_selector('dialog',state='hidden')
+    hub.fill('#input','resume')
+    hub.click('#send')
+    hub.wait_for_function("document.querySelector('#mode').textContent.includes('仅补充')")
+    delta=hub.input_value('#preview')
+    assert 'external news' in delta and 'follow up' not in delta and 'wrong task' not in delta
+    with ctx.expect_page() as second:
+        hub.click('#autoFill')
+    second.value.get_by_text('已填入',exact=False).wait_for()
+    assert second.value.url.endswith('/app/thread1')
+    print('Auto archive, isolation and resume PASS')
     ctx.close()
     server.shutdown()

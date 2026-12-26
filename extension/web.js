@@ -27,7 +27,7 @@ async function start(){
  const read=e=>e.value??e.innerText
  const clean=s=>s.replace(/\s+/g,'')
  function fill(){
-  if(!job.prompt||location.pathname!==path)return false
+  if(!job.prompt||location.pathname!==(job.url?new URL(job.url).pathname:path))return false
   const el=[...document.querySelectorAll(editors)].find(e=>visible(e)&&!e.disabled&&!e.readOnly&&(e.isContentEditable||e instanceof HTMLTextAreaElement))
   if(!el)return false
   if(read(el).trim()){say('已有草稿，未覆盖。请清空后重试填入。');return true}
@@ -43,8 +43,8 @@ async function start(){
   setTimeout(()=>{
    if(!el.isConnected||clean(read(el))!==clean(job.prompt)){say('未能验证完整内容，请核对输入框，必要时改用复制交接。');return}
    job.prompt=null;$('#fill').hidden=true
-   send({action:'filled'})
-   say('已填入，请检查并发送。回答完成后点「提取回答」，也可先选中部分文字。')
+   send({action:'filled',echo:job.echo})
+   say(job.sync?'已填入，请检查并发送。当前会话将自动归档。':'已填入，请检查并发送。回答完成后点「提取回答」，也可先选中部分文字。')
   },350)
   return true
  }
@@ -88,7 +88,13 @@ async function start(){
    say('回答已保存到原任务。')
   }catch(err){say(err.message);$('#save').disabled=false}
  }
- if(!job.prompt){say('回答完成后，点击提取回答。');return}
+ if(job.sync){
+  clearInterval(monitor)
+  $('#read').hidden=true
+  if(job.prompt)job.echo=await fingerprint('user',job.prompt)
+  watchConversation(job,send,say,visible)
+ }
+ if(!job.prompt){say(job.sync?'等待关联会话中的新消息…':'回答完成后，点击提取回答。');return}
  say('正在等待新对话输入框…')
  for(let i=0;i<40;i++){
   if(fill())return
