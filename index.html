@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="hub" content="__TOKEN__">
 <title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="collab.css"><link rel="stylesheet" href="knowledge.css">
-<link rel="stylesheet" href="toolbox.css">
+<link rel="stylesheet" href="toolbox.css"><link rel="stylesheet" href="agents.css">
 <body><aside>
-<div class="brand"><b>◈</b> ContextHub <small>0.7</small></div>
+<div class="brand"><b>◈</b> ContextHub <small>0.8</small></div>
 <button class="primary" id="add">＋　新建项目</button>
 <button id="collab">◇　多模型协作</button>
+<button id="agents">◎　Agent 中心</button>
 <button id="knowledge">▤　项目知识库</button>
 <button id="toolbox">⚙　工具与技能</button>
 <button id="searchAll">⌕　全局搜索　 Ctrl K</button>
@@ -36,4 +37,5 @@
  <div class="studioHead"><h2>多模型协作</h2><select id="past" aria-label="协作历史"></select><button id="newRun">＋ 新一轮</button><button id="exitStudio" aria-label="关闭协作">✕</button></div>
  <div id="board"></div><div id="labError" role="alert"></div>
 </dialog>
-<div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="knowledge.js"></script><script src="toolbox.js"></script><script src="sync.js"></script></body></html>
+<dialog id="agentDesk" aria-label="Agent 中心"></dialog>
+<div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="knowledge.js"></script><script src="toolbox.js"></script><script src="agents.js"></script><script src="sync.js"></script></body></html>

@@ -134,11 +134,12 @@ async function openTools(initial='tools',suggestion=null){
  async function executeStep(step,q,prev){
   const server=resolveStep(step)
   const args=step.literal?step.args:expandArgs(step.args,q,prev)
-  const text='项目「'+project.name+'」将启动 '+server.name+' 并调用 '+step.tool+'\n'+objectText(server.argv)+'\n\n实际参数\n'+objectText(args)
-  const preview=detailsBlock('启动入口与参数',text)
+  const text='项目「'+project.name+'」将连接 '+server.name+' 并调用 '+step.tool+'\n'+objectText(server.argv)+'\n\n实际参数\n'+objectText(args)
+  const preview=detailsBlock('服务入口与参数',text)
   preview.open=true;body.append(preview)
   preview.scrollIntoView({block:'nearest'})
-  if(!confirm(text+'\n\n服务拥有本机进程权限。输出将保存在项目执行记录中。确认运行？')){
+  const risk=server.remote?'以上参数将发送给远程服务。':'服务拥有本机进程权限。'
+  if(!confirm(text+'\n\n'+risk+'输出将保存在项目执行记录中。确认运行？')){
    preview.remove();return null
   }
   const report=document.createElement('p')
@@ -222,13 +223,13 @@ async function openTools(initial='tools',suggestion=null){
   }
  }
  function manage(){
-  body.innerHTML='<p>支持本地 stdio MCP 服务。登记不会启动进程。发现工具或调用时会运行指定程序，只使用可信服务。参数明文保存，请勿包含凭据。</p>'
+  body.innerHTML='<p>登记后手动发现工具。仅使用可信服务，地址和参数明文保存，请勿包含凭据。</p>'
   for(const server of servers){
    const card=toolCard(server.name,server.tools.length+' 个工具 · 已授权 '+server.granted.length)
-   card.append(detailsBlock('查看启动参数',objectText(server.argv)))
+   card.append(detailsBlock(server.remote?'查看远程地址':'查看启动参数',objectText(server.argv)))
    if(server.id!=='local'){
     card.append(toolAction('发现工具',async()=>{
-     if(!confirm('将以当前系统用户启动以下程序并重新读取工具清单。成功后需重新授权。\n'+objectText(server.argv)))return
+     if(!confirm((server.remote?'将连接远程服务':'将以当前系统用户启动以下程序')+'并读取工具清单。成功后需重新授权。\n'+objectText(server.argv)))return
      await call('discover',{server:server.id,confirmed:true})
      await refresh('services')
     },true),toolAction('移除服务',async()=>{
@@ -247,6 +248,15 @@ async function openTools(initial='tools',suggestion=null){
    await refresh('services')
   },true))
   body.append(form)
+  const remote=toolCard('登记远程服务','Streamable HTTP · 仅限无需认证的公网 HTTPS 地址（443），不支持查询参数或重定向。')
+  remote.insertAdjacentHTML('beforeend','<input id="remoteName" placeholder="远程服务名称"><input id="remoteURL" placeholder="https://example.com/mcp">')
+  remote.append(toolAction('登记远程服务',async()=>{
+   const url=$('#remoteURL').value.trim()
+   if(!url)throw Error('请填写服务地址')
+   await call('register',{name:$('#remoteName').value,url})
+   await refresh('services')
+  },true))
+  body.append(remote)
  }
  async function skillList(version){
   body.innerHTML='<p>读取本机 .codex/skills 和 .agents/skills 中的 SKILL.md。确认后仅共享文字，不运行脚本，不附带资源文件。</p><input id="skillSearch" placeholder="筛选技能"><label>也可以选择自己的 Markdown 说明<input id="skillUpload" type="file" accept=".md"></label><div id="availableSkills"></div>'

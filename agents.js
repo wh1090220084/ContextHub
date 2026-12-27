@@ -1,0 +1,303 @@
+// Project templates reference role IDs. A run freezes the resolved plan.
+;(()=>{
+const desk=$('#agentDesk')
+const labels={running:'执行中',pausing:'正在暂停',paused:'已暂停',waiting:'等待回传',error:'执行失败',done:'已完成',stopped:'已停止'}
+const presets=[
+ ['研究员','查找关键证据和相关工作，区分已知事实与推测。','论文 文献 调研 检索 背景'],
+ ['工程师','检查实现细节、算法和实验设计，给出可复现的验证方法。','代码 实现 调试 实验 测试'],
+ ['评审员','独立审查前序结论，指出证据缺口、反例和风险。','审查 创新 评估 风险 对比'],
+ ['主笔','整合证据和分歧，回答原始问题，列出后续行动。','总结 汇总 报告 撰写']
+]
+const makeRole=([name,role,tags],route)=>({id:crypto.randomUUID(),name,role,tags,route,model:state.models[route.split(' ')[0]]||'',memory:''})
+function select(el,options,value,fn){
+ el.replaceChildren(...options.map(([id,name])=>new Option(name,id)))
+ el.value=value;el.onchange=()=>fn(el.value)
+}
+function bind(el,obj,key,fn=()=>{}){
+ el.value=obj[key]||''
+ el.oninput=()=>{obj[key]=el.value;fn()}
+}
+function btn(text,fn,primary=false){
+ const b=actionButton(text,async()=>{$('#agentError').textContent='';await fn()})
+ if(primary)b.className='primary'
+ return b
+}
+function block(cls,html=''){
+ const el=document.createElement('div')
+ el.className=cls;el.innerHTML=html;return el
+}
+function matchRole(text,roles,rating){
+ const score=r=>r.tags.toLowerCase().split(/[\s,，、]+/).filter(w=>w&&text.toLowerCase().includes(w)).length
+ return [...roles].sort((a,b)=>score(b)-score(a)||rating(b)-rating(a))[0]
+}
+let timerId,session=0
+desk.onclose=()=>{session++;clearTimeout(timerId)}
+$('#agents').onclick=async()=>{
+ const project=p,task=t,nonce=++session
+ project.kbId??=crypto.randomUUID();task.uid??=crypto.randomUUID()
+ project.agents??=presets.map(r=>makeRole(r,task.platform))
+ project.pipelines??=[]
+ await save()
+ if(task!==t||nonce!==session)return
+ const call=(action,extra={})=>api('agents',{action,task:task.uid,owner:project.kbId,...extra})
+ const [catalog,cap,history]=await Promise.all([toolsRequest('list',{owner:project.kbId}),toolsRequest('capabilities'),call('list')])
+ if(task!==t||nonce!==session)return
+ const local=catalog[0],roles=project.agents
+ const routes=[...platform.options].map(o=>o.value)
+ const byId=id=>roles.find(r=>r.id===id)
+ project.agentRatings??={}
+ const ratingKey=r=>JSON.stringify([r.roleId||r.id,r.route,r.route.endsWith(' API')?r.model:''])
+ function scores(r){return Object.values(project.agentRatings).filter(x=>x.key===ratingKey(r))}
+ function rating(r){
+  const rows=scores(r)
+  return rows.length?rows.reduce((n,x)=>n+x.value,0)/rows.length:3
+ }
+ const status=r=>r.route==='Codex CLI'?(cap.codex?'CLI 已检测':'缺少 CLI'):r.route.endsWith(' API')?
+  (keys[r.route.split(' ')[0]]&&r.model?'API 已配置':'需配置密钥和模型'):'手动回传'
+ const stepFor=r=>({id:r.id,instruction:r.role,tool:'',query:''})
+ const goal={text:input.value.trim()||task.name}
+ let steps=roles.slice(0,4).map(stepFor),view=0
+ desk.innerHTML='<div class="agentTop"><div><strong>Agent 中心</strong><small></small></div><div id="agentTabs"></div><button id="agentClose" aria-label="关闭 Agent 中心">✕</button></div><div id="agentMain"></div><div id="agentError" role="alert"></div>'
+ desk.querySelector('small').textContent=project.name+' / '+task.name
+ $('#agentClose').onclick=()=>desk.close()
+ desk.showModal()
+ const body=$('#agentMain')
+ function current(v){return session===nonce&&desk.open&&view===v}
+ function tab(key){
+  clearTimeout(timerId)
+  $('#agentError').textContent=''
+  body.replaceChildren();body.scrollTop=0
+  for(const el of $('#agentTabs').children)el.classList.toggle('active',el.textContent===key)
+  return ++view
+ }
+ function checkRole(r){
+  if(status(r).startsWith('需')||status(r).startsWith('缺'))throw Error(r.name+' · '+status(r))
+ }
+ const rowLabel=r=>r.name+' · '+r.route+(r.route.endsWith(' API')?' / '+r.model:'')
+ const roleOptions=()=>roles.map(r=>[r.id,rowLabel(r)])
+ $('#agentTabs').append(btn('任务编排',plan),btn('角色与记忆',()=>editor(roles[0])),btn('执行记录',()=>records()))
+ function editor(original){
+  tab('角色与记忆')
+  const r=structuredClone(original||makeRole(['','',''],task.platform))
+  const left=block('agentList','<h3>项目角色</h3>')
+  const right=block('agentPanel','<h3>角色设置</h3><label>名称<input id="aName" maxlength="80"></label><label>角色职责<textarea id="aRole" rows="3" maxlength="4000"></textarea></label><label>擅长领域关键词 · 空格分隔<input id="aTags" maxlength="300"></label><div class="agentRow"><select id="aRoute" aria-label="执行平台"></select><input id="aModel" placeholder="模型 ID" maxlength="160" aria-label="模型 ID"><small id="aStatus"></small></div><label>独立记忆 · 仅随该角色输入发送<textarea id="aMemory" rows="5" maxlength="12000"></textarea></label><div class="agentRow" id="aSave"></div>')
+  for(const a of roles){
+   const b=btn(a.name,()=>editor(a));b.append(block('agentMeta',esc(a.route)+' · '+status(a)))
+   if(scores(a).length)b.append(block('agentMeta','★ '+rating(a).toFixed(1)+' / 5 · '+scores(a).length+' 次评价'))
+   if(a===original)b.className='active'
+   left.append(b)
+  }
+  left.append(btn('＋ 新建角色',()=>editor(null)))
+  body.append(left,right)
+  const check=()=>{$('#aStatus').textContent=status(r);$('#aModel').hidden=!r.route.endsWith(' API')}
+  for(const key of ['name','role','tags','model','memory'])bind($('#a'+key[0].toUpperCase()+key.slice(1)),r,key,check)
+  select($('#aRoute'),routes.map(x=>[x,x]),r.route,v=>{
+   r.route=v;r.model=state.models[v.split(' ')[0]]||'';$('#aModel').value=r.model;check()
+  });check()
+  $('#aSave').append(btn('保存角色',async()=>{
+   r.name=r.name.trim()
+   if(!r.name||!r.role.trim()||roles.some(x=>x.id!==r.id&&x.name===r.name))throw Error('请填写唯一名称和角色职责')
+   if(original){
+    steps.filter(s=>s.id===r.id&&s.instruction===original.role).forEach(s=>s.instruction=r.role)
+    Object.assign(original,r)
+   }else roles.push(r)
+   await save();editor(original||r)
+  },true))
+  if(original&&roles.length>1)$('#aSave').append(btn('删除角色',async()=>{
+   if(project.pipelines.some(f=>f.steps.some(s=>s.id===r.id)))throw Error('请先移除引用该角色的编排模板')
+   if(!confirm('删除角色及其记忆？已保存的运行记录会保留。'))return
+   roles.splice(roles.indexOf(original),1)
+   steps=steps.filter(s=>s.id!==r.id)
+   await save();editor(roles[0])
+  }))
+ }
+ function plan(){
+  const v=tab('任务编排')
+  const left=block('agentList','<h3>任务目标</h3><textarea rows="5" id="aGoal" maxlength="6000"></textarea><div id="aSplit"></div><small>本地按分行和分号拆分，按关键词匹配角色。模型拆分只发送目标与角色职责。</small><h3>项目模板</h3><div id="aTemplates"></div>')
+  const right=block('agentPanel','<div class="agentRow"><h3>执行顺序</h3><span id="aCount"></span></div><div id="aSteps"></div><div class="agentRow" id="aAdd"></div><div id="aPreview"></div><div class="agentRow" id="aRun"></div>')
+  body.append(left,right)
+  bind($('#aGoal'),goal,'text',preview)
+  const engine=document.createElement('select')
+  engine.setAttribute('aria-label','拆分任务的角色')
+  select(engine,roleOptions(),roles.find(r=>isDirect(r.route))?.id||roles[0].id,()=>{})
+  $('#aSplit').append(btn('本地拆分',()=>{
+   const parts=goal.text.split(/[\n;；]+/).map(x=>x.trim()).filter(Boolean)
+   if(!parts.length||parts.length>8)throw Error('请提供 1 至 8 项任务')
+   steps=parts.map(instruction=>({...stepFor(matchRole(instruction,roles,rating)),instruction}));draw()
+  }),engine,btn('用模型拆分',async()=>{
+   const r=byId(engine.value)
+   checkRole(r)
+   if(!isDirect(r.route))throw Error('请选择已配置的 API 或 Codex CLI 角色')
+   const prompt='请将目标分配给以下角色，按执行顺序输出 1 至 8 步，仅输出 JSON 数组 [{"agent":"角色名","instruction":"交付要求"}]。角色为 '+JSON.stringify(roles.map(a=>[a.name,a.role]))+'\n目标：'+goal.text
+   if(!confirm(rowLabel(r)+' 将收到以下内容，可能产生费用。\n'+prompt))return
+   const provider=r.route.split(' ')[0]
+   const text=await api('generate',{provider,key:keys[provider],model:r.model,prompt,messages:[{role:'user',content:prompt}]})
+   if(!current(v))return
+   let list
+   try{list=JSON.parse(text.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\x60{3}$/,''))}catch{throw Error('未收到有效 JSON，原计划已保留')}
+   if(!Array.isArray(list)||!list.length||list.length>8)throw Error('模型需提供 1 至 8 个步骤')
+   steps=list.map(x=>{
+    const role=roles.find(a=>a.name===x?.agent)
+    if(!role||typeof x.instruction!=='string'||!x.instruction.trim()||x.instruction.length>6000)throw Error('模型返回未知角色或无效步骤')
+    return {...stepFor(role),instruction:x.instruction}
+   });draw()
+  }))
+  function templates(){
+   const host=$('#aTemplates');host.replaceChildren()
+   for(const f of project.pipelines){
+    const row=block('agentRow')
+    row.append(btn(f.name,()=>{steps=structuredClone(f.steps);draw()}),btn('移除',async()=>{
+     if(!confirm('移除模板「'+f.name+'」？'))return
+     project.pipelines.splice(project.pipelines.indexOf(f),1);await save();templates()
+    }));host.append(row)
+   }
+   host.append(btn('保存当前步骤为模板',async()=>{
+    if(!steps.length)throw Error('请先添加步骤')
+    const name=prompt('模板名称（步骤要求及工具查询将一同保存）')?.trim()
+    if(!name)return
+    if(project.pipelines.some(f=>f.name===name))throw Error('名称已使用')
+    project.pipelines.push({name,steps:structuredClone(steps)});await save();templates()
+   }))
+  }
+  function snapshot(){
+   return steps.map(s=>{
+    const r=byId(s.id)
+    return {agent:r.name,roleId:r.id,role:r.role,memory:r.memory,route:r.route,model:r.route.endsWith(' API')?r.model:'',
+     instruction:s.instruction,tool:s.tool,query:s.tool?s.query:''}
+   })
+  }
+  function preview(){
+   const base=planContext(project,task,goal.text,task.policy)
+   const host=$('#aPreview')
+   const list=snapshot()
+   host.replaceChildren(detailsBlock('预览共享输入 · 约 '+fmt(base.tokens)+' tokens'+(base.over?' · 超出预算':''),base.prompt),
+    detailsBlock('核对角色记忆、平台和工具参数',objectText(list)))
+   host.append(block('agentMeta','每步接收共享输入和所有前序输出，工具结果随该步发送。后续输入可能超过原始预算。网页与桌面端需手动回传。'))
+  }
+  function draw(){
+   const host=$('#aSteps');host.replaceChildren()
+   $('#aCount').textContent=steps.length+' / 8 步'
+   steps.forEach((s,i)=>{
+    const card=block('agentStep','<div class="agentRow"><b>'+(i+1)+'</b><select aria-label="步骤角色"></select><small></small></div><textarea rows="2" maxlength="6000" aria-label="交付要求"></textarea><div class="agentRow"><select aria-label="本步工具"></select><input maxlength="6000" placeholder="固定查询内容"></div>')
+    const [who,tool]=card.querySelectorAll('select')
+    const query=card.querySelector('input')
+    select(who,roleOptions(),s.id,id=>{s.id=id;draw()})
+    const stale=s.tool&&!local.granted.includes(s.tool)
+    card.querySelector('small').textContent=stale?'授权已撤销':status(byId(s.id))
+    select(tool,[['','不使用工具'],...local.granted.map(name=>[name,name]),...(stale?[[s.tool,s.tool+' · 未授权']]:[])],s.tool,x=>{s.tool=x;s.query='';draw()})
+    query.hidden=!['text_stats','knowledge_search','project_search'].includes(s.tool)
+    bind(query,s,'query',preview);bind(card.querySelector('textarea'),s,'instruction',preview)
+    const bar=card.firstChild
+    const swap=j=>{[steps[i],steps[j]]=[steps[j],steps[i]];draw()}
+    if(i)bar.append(btn('上移',()=>swap(i-1)))
+    if(i+1<steps.length)bar.append(btn('下移',()=>swap(i+1)))
+    bar.append(btn('删除',()=>{steps.splice(i,1);draw()}))
+    host.append(card)
+   });preview()
+  }
+  $('#aAdd').append(btn('＋ 添加步骤',()=>{
+   if(steps.length>=8)throw Error('最多 8 步')
+   steps.push(stepFor(roles[0]));draw()
+  }),btn('编辑角色',()=>editor(roles[0])))
+  $('#aRun').append(btn('启动任务',async()=>{
+   if(!goal.text.trim()||!steps.length)throw Error('请填写目标并添加步骤')
+   steps.forEach(s=>{
+    checkRole(byId(s.id))
+    if(!s.instruction.trim())throw Error('请填写每一步的交付要求')
+    if(s.tool&&!local.granted.includes(s.tool))throw Error('工具未授权，请重新选择')
+   })
+   const list=snapshot(),base=planContext(project,task,goal.text,task.policy)
+   if(!confirm('确认按顺序执行？API / CLI 将自动收到任务资料、对应记忆和前序输出，可能产生费用。所列工具会自动运行，关闭页面后后台继续。\n'+list.map((s,i)=>(i+1)+' · '+s.agent+' → '+s.route+' '+s.model+(s.tool?' + '+s.tool+' '+s.query:'')).join('\n')+(base.over?'\n共享输入超出预算，请核对。':'')))return
+   const job=await call('start',{goal:goal.text,base:base.prompt,steps:list,confirmed:true,keys:credentials(list)})
+   if(current(v))await records(job.id)
+  },true));templates();draw()
+ }
+ function credentials(list){
+  return Object.fromEntries(list.filter(s=>s.route.endsWith(' API')).map(s=>s.route.split(' ')[0]).map(k=>[k,keys[k]]))
+ }
+ async function records(id){
+  const v=tab('执行记录')
+  const rows=await call('list')
+  if(!current(v))return
+  const left=block('agentList','<h3>当前任务 · 最近记录</h3>')
+  const right=block('agentPanel')
+  body.append(left,right)
+  if(!rows.length){right.append('还没有执行记录。',btn('去编排',plan));return}
+  id??=rows[0].id
+  for(const row of rows){
+   const b=btn(row.goal.slice(0,50),()=>records(row.id))
+   b.append(block('agentMeta',labels[row.status]+' · '+timeLabel(row.started)))
+   if(id===row.id)b.className='active'
+   left.append(b)
+  }
+  let updated
+  async function poll(){
+   const job=await call('read',{id,since:updated})
+   if(!current(v))return
+   if(job){
+    updated=job.updated
+    left.querySelector('.active .agentMeta').textContent=labels[job.status]+' · '+timeLabel(job.started)
+    show(job)
+   }
+   if(!job||['running','pausing'].includes(job.status))timerId=setTimeout(()=>poll().catch(e=>toast(e.message)),1100)
+  }
+  function show(job){
+   const {steps:list,cursor,status:phase}=job
+   const head=block('agentRow','<h3>'+esc(job.goal)+'</h3><span class="pill">'+labels[phase]+' · '+cursor+'/'+list.length+'</span>')
+   right.replaceChildren(head,detailsBlock('共享输入快照',job.base))
+   const send=async(action,extra={})=>{
+    clearTimeout(timerId)
+    await call(action,{id,cursor,confirmed:true,keys:credentials(list.slice(cursor)),...extra})
+    if(current(v))await records(id)
+   }
+   if(job.error)right.append(block('agentWarn',esc(job.error)))
+   if(phase==='running')head.append(btn('暂停后续步骤',()=>send('pause')))
+   if(['waiting','paused','error'].includes(phase))head.append(btn('停止任务',()=>{
+    if(confirm('停止后不能继续此轮，已完成的结果仍会保留。'))return send('stop')
+   }))
+   if(['paused','error'].includes(phase))head.append(btn('继续执行',()=>{
+    if(confirm('从第 '+(cursor+1)+' 步继续，可能再次产生费用。确认执行？'))return send('resume')
+   },true))
+   list.forEach((s,i)=>{
+    const card=block('agentStep'+(i===cursor?' current':''),'<div class="agentRow"><b>'+(i+1)+'</b><strong>'+esc(s.agent)+'</strong><small>'+esc(s.route+' '+s.model)+'</small><span>'+(i<cursor?'已完成':i===cursor?labels[phase]:'待执行')+'</span></div>')
+    right.append(card)
+    card.append(block('agentMeta',esc(s.instruction)),detailsBlock('角色及输入设置',[s.role,s.memory,s.tool,s.query].filter(Boolean).join('\n')))
+    if(s.toolOutput)card.append(detailsBlock(s.tool,s.toolOutput))
+    if(s.prompt)card.append(detailsBlock('交接全文',s.prompt))
+    if(s.result){
+     const output=detailsBlock('查看结果 · '+timeLabel(s.finished),s.result)
+     output.open=i===list.length-1;card.append(output)
+     const token=id+'-'+i
+     const score=document.createElement('select')
+     score.setAttribute('aria-label','评价 '+s.agent+' 的本次结果')
+     select(score,[['','评价本次结果'],...[1,2,3,4,5].map(x=>[x,'★ '+x+' / 5'])],project.agentRatings[token]?.value||'',async value=>{
+      if(value)project.agentRatings[token]={key:ratingKey(s),value:Number(value)}
+      else delete project.agentRatings[token]
+      await save()
+     })
+     card.append(score)
+     if(task.messages.some(m=>m.agentRun===token))card.append('已加入对话')
+     else card.append(btn('加入对话',async()=>{
+      if(task.messages.some(m=>m.agentRun===token))return
+      task.messages.push({role:'assistant',source:s.agent+' · '+s.route,text:s.result,agentRun:token})
+      render();await save();if(current(v))await records(id)
+     }))
+    }
+    if(i===cursor&&phase==='waiting'){
+     const answer=document.createElement('textarea')
+     answer.rows=5;answer.placeholder='粘贴 '+s.route+' 的回复';answer.id='agentAnswer'
+     card.append(btn('复制交接全文',async()=>{await navigator.clipboard.writeText(s.prompt);toast('交接全文已复制')}),
+      btn('打开 '+s.route,()=>api('launch',{name:s.route})),answer,btn('提交并继续',()=>{
+       if(!answer.value.trim())throw Error('请填写回复')
+       if(i+1===list.length||confirm('将回复传给后续步骤并继续执行？'))return send('answer',{answer:answer.value})
+      },true))
+    }
+   })
+  }
+  await poll()
+ }
+ const pending=history.find(r=>!['done','stopped'].includes(r.status))
+ if(pending)await records(pending.id)
+ else plan()
+}
+})()

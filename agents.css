@@ -1,0 +1,32 @@
+#agents{color:var(--ink);font-weight:600}
+aside{overflow-y:auto}aside nav{min-height:96px}
+#agentDesk{width:min(1080px,96vw);height:min(810px,94dvh);max-height:94dvh;padding:0}
+#agentDesk[open]{display:flex;flex-direction:column}
+.agentTop,.agentRow,#agentTabs{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.agentTop{border-bottom:1px solid var(--line);padding:14px 22px}
+.agentTop>div:first-child{margin-right:auto;max-width:100%}
+.agentTop strong{font-size:19px}.agentTop small{display:block;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agentMain{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:0;flex:1}
+.agentList,.agentPanel{overflow:auto;padding:20px 24px;overflow-wrap:anywhere}
+.agentList{background:#f5f8f7;border-right:1px solid var(--line)}
+.agentList>button,.agentList select,#aSplit button{width:100%;text-align:left;margin:3px 0}
+#agentDesk h3{font-size:15px;margin:6px auto 10px 0}
+#agentDesk select,#agentDesk input,#agentDesk textarea{background:white;border:1px solid #d8e3df;max-width:100%;font-size:14px}
+#agentDesk textarea{margin:7px 0;display:block}
+#agentDesk button{font-size:13px;overflow-wrap:anywhere}
+.agentRow input,.agentRow select{flex:1;min-width:min(180px,100%)}
+.agentRow span,.agentMeta{font-size:12px;color:#607772}
+.agentStep{border:1px solid #dce6e2;border-radius:14px;padding:14px 16px;margin-bottom:16px;position:relative}
+.agentStep:not(:last-child):after{content:"";position:absolute;left:30px;bottom:-17px;height:16px;border-left:2px solid #9ec9b9}
+.agentStep.current{border-color:var(--ink);background:#f6fbfa}
+.agentRow b{border-radius:50%;background:#dcefe8;color:var(--ink);text-align:center;width:27px;line-height:27px}
+#agentDesk summary{cursor:pointer;font-size:13px;color:var(--ink);padding:6px 0}
+#agentDesk pre{font-size:13px;line-height:1.7;white-space:pre-wrap;overflow:auto;max-height:35vh;background:#f2f6f5;padding:12px;border-radius:8px}
+#aPreview{margin:14px 0}#aRun{justify-content:flex-end}
+#agentError,.agentWarn{padding:8px 20px;color:#ab4827;background:#fff4ed;overflow-wrap:anywhere}
+#agentError:empty{display:none}
+@media(max-width:740px){
+ #agentMain{display:block;overflow:auto}.agentList,.agentPanel{padding:14px;overflow:visible}
+ .agentTop{padding:10px 13px}#agentTabs{order:3;width:100%}
+ .agentTop small{max-width:68vw}#agentDesk button{padding:6px 8px}
+}

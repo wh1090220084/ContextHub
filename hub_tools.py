@@ -15,6 +15,7 @@ from pathlib import Path
 
 import knowledge
 import project_index
+import remote_mcp
 
 VERSION="2025-06-18"
 VERSIONS=(VERSION,"2025-03-26","2024-11-05","2025-11-25")
@@ -98,7 +99,7 @@ def serve(data,owner):
             if method=="initialize":
                 version=params.get("protocolVersion")
                 result=dict(protocolVersion=version if version in VERSIONS else VERSION,
-                    capabilities={"tools":{}},serverInfo={"name":"ContextHub","version":"0.7.0"})
+                    capabilities={"tools":{}},serverInfo={"name":"ContextHub","version":"0.8.0"})
             elif method=="ping":result={}
             elif method=="tools/list":result=dict(tools=TOOLS)
             elif method=="tools/call":
@@ -116,7 +117,37 @@ def serve(data,owner):
         sys.stdout.buffer.flush()
 
 
+async def protocol(rpc,method,params):
+    init=await rpc(1,"initialize",dict(protocolVersion=VERSION,capabilities={},clientInfo=dict(name="ContextHub",version="0.8.0")))
+    if init.get("protocolVersion") not in VERSIONS or "tools" not in init.get("capabilities",{}):
+        raise ValueError("服务未声明兼容版本或工具能力")
+    await rpc(None,"notifications/initialized",{})
+    if method=="tools/list":
+        tools=[]
+        cursor=None
+        for i in range(20):
+            page=await rpc(i+2,method,dict(cursor=cursor) if cursor else {})
+            tools.extend(page["tools"])
+            cursor=page.get("nextCursor")
+            if not cursor:return tools
+        raise ValueError("工具清单超过 20 页")
+    result=await rpc(2,method,params)
+    pieces=[item["text"] for item in result.get("content",[]) if item.get("type")=="text"]
+    text="\n".join(pieces)
+    if not text and "structuredContent" in result:text=json.dumps(result["structuredContent"],ensure_ascii=False,indent=2)
+    if result.get("isError"):raise ValueError(text[:500] or "MCP 工具返回错误")
+    return text or "工具已完成，无文本结果。"
+
+
 async def exchange(argv,method,params,timeout=45):
+    if argv[0].startswith("https://"):
+        session=remote_mcp.Session(argv[0],timeout)
+        async def remote(number,name,options):
+            return await asyncio.to_thread(session.request,number,name,options)
+        try:
+            return await asyncio.wait_for(protocol(remote,method,params),timeout)
+        except (asyncio.TimeoutError,OSError):
+            raise ValueError("远程 MCP 连接失败或超时")
     # No shell, no API keys or other credentials inherited from the parent environment.
     env={key:os.environ[key] for key in ("PATH","SystemRoot","TEMP","TMP","HOME","USERPROFILE","LOCALAPPDATA","APPDATA","LANG") if key in os.environ}
     env["PYTHONUTF8"]="1"
@@ -127,6 +158,8 @@ async def exchange(argv,method,params,timeout=45):
         proc.stdin.write((json.dumps(dict(jsonrpc="2.0",**payload),ensure_ascii=False)+"\n").encode())
         await proc.stdin.drain()
     async def rpc(number,method,params):
+        if number is None:
+            return await write(dict(method=method))
         await write(dict(id=number,method=method,params=params))
         while True:
             raw=await proc.stdout.readline()
@@ -140,28 +173,8 @@ async def exchange(argv,method,params,timeout=45):
             if reply.get("id")!=number:continue
             if "error" in reply:raise ValueError(str(reply["error"].get("message","MCP 请求失败"))[:300])
             return reply["result"]
-    async def run():
-        init=await rpc(1,"initialize",dict(protocolVersion=VERSION,capabilities={},clientInfo=dict(name="ContextHub",version="0.7.0")))
-        if init.get("protocolVersion") not in VERSIONS or "tools" not in init.get("capabilities",{}):
-            raise ValueError("服务未声明兼容版本或工具能力")
-        await write(dict(method="notifications/initialized"))
-        if method=="tools/list":
-            tools=[]
-            cursor=None
-            for i in range(20):
-                page=await rpc(i+2,method,dict(cursor=cursor) if cursor else {})
-                tools.extend(page["tools"])
-                cursor=page.get("nextCursor")
-                if not cursor:return tools
-            raise ValueError("工具清单超过 20 页")
-        result=await rpc(2,method,params)
-        pieces=[item["text"] for item in result.get("content",[]) if item.get("type")=="text"]
-        text="\n".join(pieces)
-        if not text and "structuredContent" in result:text=json.dumps(result["structuredContent"],ensure_ascii=False,indent=2)
-        if result.get("isError"):raise ValueError(text[:500] or "MCP 工具返回错误")
-        return text or "工具已完成，无文本结果。"
     try:
-        return await asyncio.wait_for(run(),timeout)
+        return await asyncio.wait_for(protocol(rpc,method,params),timeout)
     except asyncio.TimeoutError:raise ValueError("MCP 等待超时，已终止服务进程")
     finally:
         proc.stdin.close()
@@ -186,6 +199,11 @@ def skills():
 
 
 def command(config):
+    if config.get("url"):
+        url=config["url"].strip()
+        if not url.startswith("https://"):raise ValueError("远程服务需要 https:// 地址")
+        remote_mcp.endpoint(url)
+        return [url]
     path=Path(config.get("path",""))
     args=config.get("args",[])
     if not path.is_absolute() or str(path).startswith(("\\\\","//")) or not path.is_file():
@@ -210,6 +228,7 @@ def catalog(c,owner,data):
     for row in c.execute("SELECT * FROM servers WHERE owner=?",(owner,)):
         servers.append(dict(id=row["id"],name=row["name"],argv=json.loads(row["argv"]),tools=json.loads(row["tools"])))
     for s in servers:
+        s["remote"]=s["argv"][0].startswith("https://")
         s["granted"]=[r[0] for r in c.execute("SELECT tool FROM grants WHERE owner=? AND server=?",(owner,s["id"]))]
     return servers
 

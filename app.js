@@ -11,6 +11,7 @@ async function api(url,data={}){
  return result
 }
 function toast(s){
+ if($('#agentDesk').open){$('#agentError').textContent=s;return}
  if($('#studio').open){$('#labError').textContent=s;return}
  if(dialog.open){$('#error').textContent=s;return}
  clearTimeout(timer);$('#toast').textContent=s;$('#toast').hidden=false
@@ -109,7 +110,7 @@ $('#context').onclick=()=>{
 $('#attach').onclick=()=>{$('#context').click();$('#files').click()}
 const provider=()=>t.platform.split(' ')[0]
 $('#settings').onclick=()=>{
- modal('API 设置','<p>使用服务商 API 额度。密钥只在当前页面内存中保存，刷新后需重新输入。</p><select id="service"><option>OpenAI</option><option>Gemini</option><option>Qwen</option></select><small id="region"></small>'+field('模型 ID（按服务商控制台填写）','model')+'<label>API Key<input type="password" autocomplete="off" id="key" required></label>','保存并切换',()=>{
+ modal('API 设置','<p>使用服务商 API 额度。密钥仅在页面与运行中的本机服务内存里保留，刷新后需重新输入。已启动的 Agent 后台步骤可继续使用本轮密钥。</p><select id="service"><option>OpenAI</option><option>Gemini</option><option>Qwen</option></select><small id="region"></small>'+field('模型 ID（按服务商控制台填写）','model')+'<label>API Key<input type="password" autocomplete="off" id="key" required></label>','保存并切换',()=>{
  const name=$('#service').value;keys[name]=$('#key').value.trim();state.models[name]=$('#model').value.trim();t.platform=name+' API';render();return save()
  })
  const service=$('#service')
