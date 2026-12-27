@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="hub" content="__TOKEN__">
-<title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="collab.css">
+<title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="collab.css"><link rel="stylesheet" href="knowledge.css">
 <body><aside>
-<div class="brand"><b>◈</b> ContextHub <small>0.5</small></div>
+<div class="brand"><b>◈</b> ContextHub <small>0.6</small></div>
 <button class="primary" id="add">＋　新建项目</button>
 <button id="collab">◇　多模型协作</button>
+<button id="knowledge">▤　项目知识库</button>
 <button id="searchAll">⌕　全局搜索　 Ctrl K</button>
 <button id="library">▱　项目目录</button>
 <div class="caption">我的项目</div><nav></nav>
@@ -13,7 +14,7 @@
 <main>
 <header><button id="menu" title="切换项目栏">☰</button><span id="crumb"></span><button id="snapshots">任务快照</button><button id="sync">同步管理</button><button id="edit" title="修改任务名称和状态">编辑任务</button><button id="context">☷　共享上下文</button><button id="toggleRail" title="切换任务概览">◫</button></header>
 <section></section>
-<footer><div id="pending"></div>
+<footer><div id="pending"></div><div id="evidence"></div>
 <div class="composer"><textarea id="input" rows="3" placeholder="输入下一步任务，或直接交接已有记录…" maxlength="100000"></textarea>
 <div class="bar"><select id="platform" aria-label="切换平台">
 <optgroup label="Chrome · 网页交接"><option>Gemini</option><option>Qwen</option><option>ChatGPT Web</option></optgroup><optgroup label="桌面 · 复制交接"><option>ChatGPT</option><option>WorkBuddy</option><option>WorkBuddy AI</option></optgroup>
@@ -26,11 +27,11 @@
  <div class="railGroup"><small>当前平台</small><b id="railName"></b><div id="railInfo"></div><button id="openClient">打开客户端 ↗</button></div>
  <div class="railGroup"><small>输入预算</small><button id="railBudget"></button><progress id="meter"></progress><div id="railCounts"></div></div>
  <div class="railGroup"><small>会话来源</small><div id="connections"></div><button id="linkClient">＋ 关联客户端会话</button><button hidden id="lastReply">查看 Codex 暂存回复</button></div>
- <div class="railGroup"><small>项目资料</small><button id="railFiles"></button><button id="railMemory"></button></div>
+ <div class="railGroup"><small>项目资料</small><button id="railKB">知识库与引用</button><button id="railFiles"></button><button id="railMemory"></button></div>
 </div>
 <dialog><form><div class="bar"><h2></h2><button type="button" id="close">✕</button></div><div id="fields"></div><div class="actions"><button type="button" id="cancel">取消</button><button class="primary" id="ok">保存</button></div></form></dialog>
 <dialog id="studio" aria-label="多模型协作">
  <div class="studioHead"><h2>多模型协作</h2><select id="past" aria-label="协作历史"></select><button id="newRun">＋ 新一轮</button><button id="exitStudio" aria-label="关闭协作">✕</button></div>
  <div id="board"></div><div id="labError" role="alert"></div>
 </dialog>
-<div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="sync.js"></script></body></html>
+<div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="knowledge.js"></script><script src="sync.js"></script></body></html>

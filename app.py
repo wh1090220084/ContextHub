@@ -2,6 +2,7 @@ import json, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading,
 import hashlib
 import project_index
 import desktop
+import knowledge
 import zlib
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -115,6 +116,7 @@ def generate(d):
         raise ValueError(f"API 返回 {e.code}，请检查密钥、模型名称、区域和额度")
 
 def route(path,d):
+    if path=="/knowledge": return knowledge.handle(DATA,d)
     if path=="/index": return project_index.handle(DATA,d)
     if path=="/snapshots":
         with db() as c:
@@ -168,6 +170,8 @@ class Handler(BaseHTTPRequestHandler):
         kind={"/":"text/html","/app.js":"text/javascript","/sync.js":"text/javascript","/memory.js":"text/javascript","/planner.js":"text/javascript","/library.js":"text/javascript","/style.css":"text/css","/desktop.js":"text/javascript","/workspace.css":"text/css"}.get(self.path)
         if self.path=="/collab.js": kind="text/javascript"
         if self.path=="/collab.css": kind="text/css"
+        if self.path=="/knowledge.js": kind="text/javascript"
+        if self.path=="/knowledge.css": kind="text/css"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
     def do_POST(self):

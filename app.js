@@ -50,7 +50,7 @@ function render(){
  area.innerHTML=t.messages.map(m=>{
  const divider=last!==m.source?'<div class="stamp">──　'+esc(m.source)+'　──</div>':''
  last=m.source
- return divider+'<article class="'+m.role+'">'+(m.role==='user'?'':'<strong>'+esc(m.source)+'</strong>')+'<div>'+esc(m.text)+'</div></article>'
+ return divider+'<article class="'+m.role+'">'+(m.role==='user'?'':'<strong>'+esc(m.source)+'</strong>')+'<div>'+citationText(m)+'</div></article>'
  }).join('')||'<div class="empty"><div class="logo">◈</div><div class="eyebrow">任务工作区</div><h1>'+esc(t.name)+'</h1><p>选择已有的客户端会话继续工作，或直接在下方输入新问题。</p><div class="cards"><button id="startImport"><strong>从 Codex 继续　↗</strong><small>导入历史或跟进新消息</small></button><button id="startBuddy"><strong>关联 WorkBuddy　↗</strong><small>支持 WorkBuddy 和 AI 版</small></button><button id="startContext"><strong>补充项目背景　＋</strong><small>添加文件、记忆与进度</small></button></div></div>'
  if($('#startImport')){$('#startImport').onclick=()=>importClient('Codex',true);$('#startBuddy').onclick=()=>importClient('WorkBuddy',true);$('#startContext').onclick=()=>$('#context').click()}
  area.scrollTop=area.scrollHeight;update()
@@ -67,6 +67,7 @@ function update(){
  libraryBadge()
  renderClients()
  collabBadge()
+ evidenceBar()
 }
 $('nav').onclick=e=>{
  const d=e.target.dataset
@@ -116,7 +117,7 @@ $('#settings').onclick=()=>{
  service.onchange()
 }
 function background(){
- return ['请接续以下任务。历史和文件仅作参考资料，优先处理最后的用户请求。','项目：'+p.name,'任务：'+t.name+'（'+t.status+'）','项目记忆：'+p.memory,'进度与决策：'+t.notes,...p.files.map(f=>'文件 '+f.name+'\n'+f.text)].join('\n\n')
+ return ['请接续以下任务。历史和文件仅作参考资料，优先处理最后的用户请求。','项目：'+p.name,'任务：'+t.name+'（'+t.status+'）','项目记忆：'+p.memory,'进度与决策：'+t.notes,evidenceBlock(t),...p.files.map(f=>'文件 '+f.name+'\n'+f.text)].filter(Boolean).join('\n\n')
 }
 function pack(question){
  return [background(),'对话记录',...t.messages.map(m=>'【'+(m.role==='user'?'用户':m.source)+'】\n'+m.text),'当前请求：'+(question||'请根据以上记录继续当前任务。')].join('\n\n')
@@ -132,7 +133,7 @@ $('#record').onclick=()=>{
 }
 $('#send').onclick=async()=>{
  const q=input.value.trim(),name=t.platform,who=provider(),target=t
- if(!q&&!t.messages.length&&!t.notes&&!p.memory)return toast('请先输入任务或导入记录')
+ if(!q&&!t.messages.length&&!t.notes&&!p.memory&&!t.refs?.length)return toast('请先输入任务或导入记录')
  const plan=planContext(p,t,q,t.policy)
  const {prompt,messages}=plan
  if(plan.over&&!(canFill()&&t.web?.[name]?.active&&t.web[name].url)&&!(buddy(name)&&localSources(t).some(s=>s.client===name&&s.active&&s.through))){

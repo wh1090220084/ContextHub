@@ -206,8 +206,8 @@ document.addEventListener('keydown',e=>{
 })
 
 function snapshotData(task){
- const {name,status,platform,notes,messages,policy,factEdits}=task
- return structuredClone({name,status,platform,notes,messages,policy,factEdits})
+ const {name,status,platform,notes,messages,policy,factEdits,refs,refCounter,rag,pastRefs}=task
+ return structuredClone({name,status,platform,notes,messages,policy,factEdits,refs,refCounter,rag,pastRefs})
 }
 $('#snapshots').onclick=async()=>{
  if(busy)return toast('请等待当前模型回复完成')

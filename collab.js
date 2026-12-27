@@ -287,6 +287,7 @@ function setupRun(run=null,type=0){
   preview=null
   if(!run){
    owner.uid??=crypto.randomUUID()
+   candidate.sources=(owner.refs||[]).map(r=>'[K'+r.number+'] '+r.project+' / '+r.name+' · '+r.loc)
    candidate.owner=owner.uid
    candidate.snapshot=await api('snapshots',{action:'create',owner:owner.uid,title:'协作前 · '+candidate.q.slice(0,38),task:snapshotData(owner)})
    state.collabs??=[]
@@ -391,6 +392,7 @@ function showResults(run,index=run.rounds.length-1,refresh=false){
  const last=run.rounds.at(-1)
  actions.append(command('导出对比','exportRun',()=>{
   const lines=['# '+run.task,run.q,statusSummary(run)]
+  if(run.sources?.length)lines.push('## 参考资料',...run.sources)
   for(const step of run.rounds){
    lines.push('## '+stageNames[step.type],step.instruction)
    for(const j of step.jobs)lines.push('### '+j.label+' · '+statusNames[statusOf(j)],j.role,j.text||j.error||'')

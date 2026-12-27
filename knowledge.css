@@ -1,0 +1,29 @@
+#knowledge,#pickEvidence{color:var(--ink);font-weight:600}
+.citation{padding:0 5px;color:#106657;background:#e4f2ec;border-radius:5px;font-size:13px}
+#evidence{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 7px}
+#evidence button{font-size:12px;padding:4px 9px;background:#edf5f1;color:#216758;max-width:155px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#evidence button:hover{background:#daece5}
+#evidence #suggestion button{background:transparent;max-width:none}
+dialog.kbDialog{width:min(840px,96vw)}
+.kbInfo{color:var(--ink);font-size:13px;margin-top:10px}
+#kbTabs{grid-template-columns:repeat(3,1fr)}
+#kbContent{overflow:auto;max-height:48vh;min-height:210px;padding:8px 5px 8px 0;overflow-wrap:anywhere}
+#kbContent .kbUpload{padding:14px 18px;border:1px dashed #98b8ad;background:#f5f9f8;border-radius:12px;margin:6px 0 10px;color:var(--ink);font-weight:600}
+#kbFiles{margin-top:8px;font-weight:400}
+#kbResult{white-space:pre-wrap;font-size:13px;color:#266256;margin:10px 0}
+.kbDoc,.kbTools,.kbBottom{display:flex;align-items:center;gap:10px}
+.kbDoc .hit{min-width:0;flex:1}
+.kbDoc>button:last-child{font-size:12px;color:#945239}
+.kbTools,.kbBottom{flex-wrap:wrap;margin:8px 0;font-size:13px}
+.kbTools #kbQuery{flex:1;min-width:120px}
+#fields select#kbKind{width:auto;margin-left:auto}
+.kbBottom{border-top:1px solid var(--line);padding-top:10px;justify-content:space-between}
+.kbBottom label,.kbTools label{margin:0}
+.kbPassage{border:1px solid var(--line);padding:14px 16px;border-radius:12px;margin:10px 0}
+.kbPassage.atSource{border-color:#519d88}
+.kbPassage>div{white-space:pre-wrap;margin-top:7px;font-size:13px;max-height:180px;overflow:auto}
+.kbPassage button{color:var(--ink);font-size:12px}
+.kbPassage button:first-child{float:right;background:#e5f3ee}
+.kbPassage button.selected:first-child{background:#156858;color:white}
+@media(max-height:660px){#kbContent{max-height:35vh}.kbDialog .actions{margin-top:8px}}
+@media(max-width:700px){.kbDialog{padding:14px}#kbTabs button{padding:5px 0;font-size:12px}}
