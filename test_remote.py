@@ -20,8 +20,11 @@ class Response(io.BytesIO):
 
 
 class Connection:
+    def __init__(self,token=None):
+        self.token=token
+
     def request(self, method,path,data,headers):
-        assert method=="POST" and path=="/mcp" and "Authorization" not in headers
+        assert method=="POST" and path=="/mcp" and headers.get("Authorization")==self.token
         self.payload=json.loads(data)
         if self.payload["method"]!="initialize":
             assert headers["Mcp-Session-Id"]=="example-id"
@@ -62,4 +65,7 @@ with patch("remote_mcp.connect",side_effect=lambda *args:Connection()):
     argv=hub_tools.command(dict(url="https://example.com/mcp"))
     assert asyncio.run(hub_tools.exchange(argv,"tools/list",{}))==[{"name":"demo"}]
     assert asyncio.run(hub_tools.exchange(argv,"tools/call",{}))=="ok"
-print("PASS remote MCP JSON, SSE, session headers and endpoint restrictions")
+with patch("remote_mcp.connect",side_effect=lambda *args:Connection("Bearer offline")):
+    assert asyncio.run(hub_tools.exchange(argv,"tools/call",{},token="offline"))=="ok"
+denied(lambda:remote_mcp.Session(argv[0],5,"bad\r\nheader"))
+print("PASS remote MCP JSON, SSE, bearer, session headers and endpoint restrictions")

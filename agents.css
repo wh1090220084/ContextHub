@@ -25,6 +25,24 @@ aside{overflow-y:auto}aside nav{min-height:96px}
 #aPreview{margin:14px 0}#aRun{justify-content:flex-end}
 #agentError,.agentWarn{padding:8px 20px;color:#ab4827;background:#fff4ed;overflow-wrap:anywhere}
 #agentError:empty{display:none}
+.flowMap{max-width:100%;overflow:auto;background:radial-gradient(#cedfd9 1px,transparent 1px) 0 0/14px 14px #f6faf9;border:1px solid #e1ebe8;border-radius:13px;margin:12px 0}
+.flowInner{position:relative;min-width:100%}
+.flowMap svg{position:absolute;inset:0;stroke:#4f9586;stroke-width:1.6;fill:none;pointer-events:none}
+#agentDesk .flowNode{position:absolute;width:122px;height:50px;background:white;border:1px solid #b7d3cd;text-align:left;padding:4px 10px;box-shadow:0 2px 5px #145f5512}
+.flowNode strong,.flowNode small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#agentDesk .flowNode[draggable=true]{cursor:grab}
+#agentDesk .flowNode:hover,#agentDesk .flowNode.running,#agentDesk .flowNode.waiting{border-color:#107663;background:#e9f6f0}
+#agentDesk .flowNode.done{background:#d4ede2}
+#agentDesk .flowNode.error{border-color:#c66842}
+.flowNode.skipped{opacity:.6}
+.flowActions{margin-bottom:12px}
+.flowActions small{display:block}
+.flowActions button,.depRow button{color:var(--ink)}
+.flowOptions label{font-size:12px;display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center;margin:6px 10px 6px 0;max-width:100%}
+#agentDesk input[type=checkbox]{width:auto;accent-color:var(--ink)}
+.flowPolicy{font-size:13px}
+.flowDate{max-width:260px;font-size:13px}
+#agentDesk .agentStep:after{display:none}
 @media(max-width:740px){
  #agentMain{display:block;overflow:auto}.agentList,.agentPanel{padding:14px;overflow:visible}
  .agentTop{padding:10px 13px}#agentTabs{order:3;width:100%}

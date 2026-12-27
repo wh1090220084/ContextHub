@@ -2,7 +2,7 @@ import os, threading, tempfile
 from pathlib import Path
 import app
 os.environ['PLAYWRIGHT_BROWSERS_PATH']=str(app.ROOT/'.testlib/browsers')
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 fixtures={
  'Gemini':'<rich-textarea><div contenteditable="true"></div></rich-textarea><model-response>Gemini answer</model-response>',
@@ -123,5 +123,25 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     hub.wait_for_selector('#reviewRun')
     assert hub.locator('article').count()==12
     print('Collaboration routing and late responses PASS')
+    hub.click('#exitStudio')
+    hub.on('dialog',lambda d:d.accept())
+    hub.click('#agents')
+    hub.fill('#aGoal','检索资料')
+    hub.get_by_text('本地拆分',exact=True).click()
+    hub.get_by_text('启动任务',exact=True).click()
+    with ctx.expect_page() as dest:
+        hub.get_by_text('网页填入并回传',exact=True).click()
+    client=dest.value
+    client.get_by_text('已填入',exact=False).wait_for()
+    client.click('#read')
+    client.click('#save')
+    expect(hub.locator('#agentAnswer')).to_have_value('Gemini answer')
+    hub.reload()
+    hub.wait_for_selector('article')
+    hub.click('#agents')
+    assert hub.input_value('#agentAnswer')=='Gemini answer'
+    hub.get_by_text('提交并继续',exact=True).click()
+    hub.locator('#agentDesk .pill').filter(has_text="1/1").wait_for()
+    print('Agent extension handoff, staged reply after reload and confirmation PASS')
     ctx.close()
     server.shutdown()

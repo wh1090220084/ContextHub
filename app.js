@@ -234,6 +234,7 @@ function openWeb(job){
 document.addEventListener('hub:return',async e=>{
  const {id,name,text}=JSON.parse(e.detail)
  const ack=result=>emit('saved:'+id,result)
+ if(await receiveAgentReply(id,name,text,ack))return
  if(await receiveCollab(id,name,text,ack))return
  const all=state?.projects.flatMap(pr=>pr.tasks)||[]
  const task=all.find(a=>a.links?.[id]===name)

@@ -179,6 +179,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/toolbox.js": kind="text/javascript"
         if self.path=="/toolbox.css": kind="text/css"
         if self.path=="/agents.js": kind="text/javascript"
+        if self.path=="/workflow.js": kind="text/javascript"
         if self.path=="/agents.css": kind="text/css"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)

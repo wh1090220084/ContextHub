@@ -99,7 +99,7 @@ def serve(data,owner):
             if method=="initialize":
                 version=params.get("protocolVersion")
                 result=dict(protocolVersion=version if version in VERSIONS else VERSION,
-                    capabilities={"tools":{}},serverInfo={"name":"ContextHub","version":"0.8.0"})
+                    capabilities={"tools":{}},serverInfo={"name":"ContextHub","version":"0.9.0"})
             elif method=="ping":result={}
             elif method=="tools/list":result=dict(tools=TOOLS)
             elif method=="tools/call":
@@ -118,7 +118,7 @@ def serve(data,owner):
 
 
 async def protocol(rpc,method,params):
-    init=await rpc(1,"initialize",dict(protocolVersion=VERSION,capabilities={},clientInfo=dict(name="ContextHub",version="0.8.0")))
+    init=await rpc(1,"initialize",dict(protocolVersion=VERSION,capabilities={},clientInfo=dict(name="ContextHub",version="0.9.0")))
     if init.get("protocolVersion") not in VERSIONS or "tools" not in init.get("capabilities",{}):
         raise ValueError("服务未声明兼容版本或工具能力")
     await rpc(None,"notifications/initialized",{})
@@ -139,9 +139,9 @@ async def protocol(rpc,method,params):
     return text or "工具已完成，无文本结果。"
 
 
-async def exchange(argv,method,params,timeout=45):
+async def exchange(argv,method,params,timeout=45,token=""):
     if argv[0].startswith("https://"):
-        session=remote_mcp.Session(argv[0],timeout)
+        session=remote_mcp.Session(argv[0],timeout,token)
         async def remote(number,name,options):
             return await asyncio.to_thread(session.request,number,name,options)
         try:
@@ -284,7 +284,7 @@ def handle(data,d):
             return True
         if action=="discover" and ident!=BUILTIN:
             if d.get("confirmed") is not True:raise ValueError("请确认启动服务")
-            found=asyncio.run(exchange(srv["argv"],"tools/list",{}))
+            found=asyncio.run(exchange(srv["argv"],"tools/list",{},token=d.get("token","")))
             names=[t.get("name","") for t in found]
             if len(found)>200 or len(set(names))!=len(found) or not all(isinstance(n,str) and n for n in names):
                 raise ValueError("工具名重复、缺失或数量超过 200")
@@ -304,7 +304,7 @@ def handle(data,d):
         start=time.monotonic()
         try:
             validate(tool.get("inputSchema",{"type":"object"}),d["args"])
-            result=asyncio.run(exchange(srv["argv"],"tools/call",dict(name=tool["name"],arguments=d["args"])))
+            result=asyncio.run(exchange(srv["argv"],"tools/call",dict(name=tool["name"],arguments=d["args"]),token=d.get("token","")))
             ok=True
         except Exception as exc:
             result=str(exc) if isinstance(exc,ValueError) else "工具启动或通信失败，请核对服务配置"

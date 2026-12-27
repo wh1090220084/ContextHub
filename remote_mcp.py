@@ -1,4 +1,4 @@
-"""Short-lived Streamable HTTP MCP sessions. No redirects, proxy, cookies or credentials."""
+"""Short-lived Streamable HTTP MCP sessions. No redirects, proxy or cookies."""
 import http.client
 import ipaddress
 import json
@@ -61,10 +61,14 @@ def response(res, number, deadline):
 
 
 class Session:
-    def __init__(self, url, timeout):
+    def __init__(self, url, timeout, token=""):
         self.url = endpoint(url)
         self.headers = {"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
         self.deadline = time.monotonic()+timeout
+        if token:
+            if len(token)>4096 or not all(33<=ord(c)<=126 for c in token):
+                raise ValueError("请检查 Bearer Token 格式")
+            self.headers["Authorization"]="Bearer "+token
 
     def request(self, number, method, params):
         remaining = self.deadline-time.monotonic()

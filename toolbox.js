@@ -145,7 +145,7 @@ async function openTools(initial='tools',suggestion=null){
   const report=document.createElement('p')
   report.textContent='正在执行 '+step.tool+' …'
   body.append(report)
-  const row=await call('call',{...step,args,task:target.uid,confirmed:true})
+  const row=await call('call',{...step,args,task:target.uid,confirmed:true,token:tokens.get(server.id)})
   const card=output(row)
   report.replaceWith(card);card.querySelector('details').open=true
   card.scrollIntoView({block:'nearest'})
@@ -222,15 +222,28 @@ async function openTools(initial='tools',suggestion=null){
    }
   }
  }
+ const tokens=new Map()
+ dialog.addEventListener('close',()=>{
+  tokens.clear()
+  const auth=body.querySelectorAll('input[type=password]')
+  auth.forEach(el=>el.value='')
+ },{once:true})
  function manage(){
   body.innerHTML='<p>登记后手动发现工具。仅使用可信服务，地址和参数明文保存，请勿包含凭据。</p>'
   for(const server of servers){
    const card=toolCard(server.name,server.tools.length+' 个工具 · 已授权 '+server.granted.length)
    card.append(detailsBlock(server.remote?'查看远程地址':'查看启动参数',objectText(server.argv)))
+   if(server.remote){
+    const auth=document.createElement('input')
+    auth.type='password';auth.autocomplete='off';auth.placeholder='Bearer Token（可选，仅本次工具窗口有效）'
+    auth.value=tokens.get(server.id)||''
+    auth.oninput=()=>tokens.set(server.id,auth.value.trim())
+    card.append(auth)
+   }
    if(server.id!=='local'){
     card.append(toolAction('发现工具',async()=>{
      if(!confirm((server.remote?'将连接远程服务':'将以当前系统用户启动以下程序')+'并读取工具清单。成功后需重新授权。\n'+objectText(server.argv)))return
-     await call('discover',{server:server.id,confirmed:true})
+     await call('discover',{server:server.id,confirmed:true,token:tokens.get(server.id)})
      await refresh('services')
     },true),toolAction('移除服务',async()=>{
      if(!confirm('移除服务和相关授权？保留历史输出。'))return
@@ -248,7 +261,7 @@ async function openTools(initial='tools',suggestion=null){
    await refresh('services')
   },true))
   body.append(form)
-  const remote=toolCard('登记远程服务','Streamable HTTP · 仅限无需认证的公网 HTTPS 地址（443），不支持查询参数或重定向。')
+  const remote=toolCard('登记远程服务','公网 HTTPS（443）· 支持 Bearer 认证。登记后在对应服务填写令牌，仅向该服务发送。')
   remote.insertAdjacentHTML('beforeend','<input id="remoteName" placeholder="远程服务名称"><input id="remoteURL" placeholder="https://example.com/mcp">')
   remote.append(toolAction('登记远程服务',async()=>{
    const url=$('#remoteURL').value.trim()
