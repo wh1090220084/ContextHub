@@ -1,0 +1,19 @@
+#toolbox{font-size:13px}
+#toolChips{display:flex;gap:5px}
+#toolChips button{background:#e9eefb;color:#355395;font-size:12px;padding:4px 10px;margin-bottom:4px}
+dialog.toolsDialog{width:min(880px,96vw)}
+#toolTitle{margin:7px 0 13px;overflow-wrap:anywhere}
+#toolTabs{display:flex;gap:5px;flex-wrap:wrap;padding:5px;background:#f4f7f6;border-radius:12px}
+#toolTabs button{flex:1;white-space:nowrap;font-size:13px}
+#toolsBody{max-height:55vh;min-height:190px;overflow:auto;padding:14px 6px 6px 0;overflow-wrap:anywhere}
+#toolsBody h3{font-size:15px;margin:12px 0}
+#toolsBody p{margin:0 0 10px}
+#toolsBody input{margin:6px 0}
+#toolsBody pre{background:#f6f8f7;padding:12px;border-radius:8px;max-height:210px;overflow:auto;white-space:pre-wrap}
+#toolsBody details{margin:6px 0;font-size:13px}
+.toolCard{border:1px solid var(--line);padding:14px 16px;border-radius:12px;margin:10px 0}
+.toolCard small{margin-top:4px;white-space:pre-wrap}
+#toolsBody .toolCard button{font-size:12px;margin:7px 6px 0 0;padding:6px 10px}
+#toolsBody .toolCard button:not(.primary){color:var(--ink);background:#eaf4ef}
+#toolArgs,#srvArgs{font-family:Consolas,monospace}
+@media(max-height:730px){.toolsDialog .actions{margin-top:0;padding-bottom:0}#toolsBody{max-height:41vh}}

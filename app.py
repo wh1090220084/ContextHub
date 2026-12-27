@@ -3,6 +3,7 @@ import hashlib
 import project_index
 import desktop
 import knowledge
+import hub_tools
 import zlib
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -116,6 +117,7 @@ def generate(d):
         raise ValueError(f"API 返回 {e.code}，请检查密钥、模型名称、区域和额度")
 
 def route(path,d):
+    if path=="/tools": return hub_tools.handle(DATA,d)
     if path=="/knowledge": return knowledge.handle(DATA,d)
     if path=="/index": return project_index.handle(DATA,d)
     if path=="/snapshots":
@@ -172,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/collab.css": kind="text/css"
         if self.path=="/knowledge.js": kind="text/javascript"
         if self.path=="/knowledge.css": kind="text/css"
+        if self.path=="/toolbox.js": kind="text/javascript"
+        if self.path=="/toolbox.css": kind="text/css"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
     def do_POST(self):
