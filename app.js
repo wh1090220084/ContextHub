@@ -11,6 +11,7 @@ async function api(url,data={}){
  return result
 }
 function toast(s){
+ if($('#studio').open){$('#labError').textContent=s;return}
  if(dialog.open){$('#error').textContent=s;return}
  clearTimeout(timer);$('#toast').textContent=s;$('#toast').hidden=false
  timer=setTimeout(()=>$('#toast').hidden=true,3800)
@@ -25,7 +26,7 @@ function save(){
  }).catch(e=>{failed=true;$('#saved').textContent='未保存 · 请导出后刷新';throw e})
  return queue
 }
-window.onbeforeunload=e=>{if(failed||busy||input.value||[...drafts.values()].some(Boolean)){e.preventDefault();e.returnValue=''}}
+window.onbeforeunload=e=>{if(failed||busy||collabPending()||input.value||[...drafts.values()].some(Boolean)){e.preventDefault();e.returnValue=''}}
 function modal(title,body,ok,fn){
  $('h2').textContent=title;$('#fields').innerHTML=body+'<p id="error" style="color:#b44126"></p>'
  $('#ok').disabled=false;$('#ok').textContent=ok;submit=fn;dialog.showModal()
@@ -65,6 +66,7 @@ function update(){
  updateBudget()
  libraryBadge()
  renderClients()
+ collabBadge()
 }
 $('nav').onclick=e=>{
  const d=e.target.dataset
@@ -229,6 +231,7 @@ function openWeb(job){
 document.addEventListener('hub:return',async e=>{
  const {id,name,text}=JSON.parse(e.detail)
  const ack=result=>emit('saved:'+id,result)
+ if(await receiveCollab(id,name,text,ack))return
  const all=state?.projects.flatMap(pr=>pr.tasks)||[]
  const task=all.find(a=>a.links?.[id]===name)
  if(!task){

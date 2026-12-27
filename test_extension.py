@@ -106,5 +106,22 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     second.value.get_by_text('已填入',exact=False).wait_for()
     assert second.value.url.endswith('/app/thread1')
     print('Auto archive, isolation and resume PASS')
+    hub.click('#collab')
+    hub.fill('#sharedQ','compare me')
+    for name in ['Gemini','ChatGPT Web']:
+        hub.check('.participant[data-name="'+name+'"] .pick')
+    hub.click('#goRun')
+    for i,name in [(1,'ChatGPT Web'),(0,'Gemini')]:
+        with ctx.expect_page() as dest:
+            hub.locator('.resultCard').nth(i).get_by_text('网页填入').click()
+        client=dest.value
+        client.get_by_text('已填入',exact=False).wait_for()
+        client.click('#read')
+        client.click('#save')
+        hub.locator('.resultCard').nth(i).get_by_text(name+' answer',exact=True).wait_for()
+        client.close()
+    hub.wait_for_selector('#reviewRun')
+    assert hub.locator('article').count()==12
+    print('Collaboration routing and late responses PASS')
     ctx.close()
     server.shutdown()

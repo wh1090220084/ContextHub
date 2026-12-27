@@ -104,8 +104,12 @@ def generate(d):
         {"Authorization":"Bearer "+d["key"],"Content-Type":"application/json"})
     try:
         with urllib.request.build_opener(urllib.request.HTTPRedirectHandler()).open(req,timeout=150) as res:
-            answer = json.load(res)["choices"][0]["message"]["content"]
-        if not answer: raise ValueError("模型未返回文字")
+            payload=json.load(res)
+            answer=payload["choices"][0]["message"]["content"]
+        if not isinstance(answer,str) or not answer.strip(): raise ValueError("模型未返回文字")
+        if d.get("collaboration"):
+            usage=payload.get("usage") or {}
+            return dict(text=answer,inputs=usage.get("prompt_tokens"),outputs=usage.get("completion_tokens"))
         return answer
     except urllib.error.HTTPError as e:
         raise ValueError(f"API 返回 {e.code}，请检查密钥、模型名称、区域和额度")
@@ -162,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}"
     def do_GET(self):
         kind={"/":"text/html","/app.js":"text/javascript","/sync.js":"text/javascript","/memory.js":"text/javascript","/planner.js":"text/javascript","/library.js":"text/javascript","/style.css":"text/css","/desktop.js":"text/javascript","/workspace.css":"text/css"}.get(self.path)
+        if self.path=="/collab.js": kind="text/javascript"
+        if self.path=="/collab.css": kind="text/css"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
     def do_POST(self):

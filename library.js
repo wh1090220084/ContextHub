@@ -202,7 +202,7 @@ $('#searchAll').onclick=()=>{
  field.oninput=debounce(run);scope.onchange=run;field.focus()
 }
 document.addEventListener('keydown',e=>{
- if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!dialog.open){e.preventDefault();$('#searchAll').click()}
+ if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!dialog.open&&!$('#studio').open){e.preventDefault();$('#searchAll').click()}
 })
 
 function snapshotData(task){

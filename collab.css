@@ -1,0 +1,50 @@
+#collab{margin-top:9px;color:var(--ink);font-weight:600;background:#e2efeb}
+#studio{width:min(1120px,96vw);padding:0;max-height:94dvh;border-radius:20px}
+#studio[open]{display:flex;flex-direction:column}
+.studioHead,.labbar,#stageTabs,.jobActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.studioHead{padding:17px 24px;border-bottom:1px solid var(--line)}
+.studioHead select{max-width:min(48vw,460px)}
+#board{overflow:auto;padding:20px 26px 0}
+#board h3{margin:6px 0 18px;font-size:21px;overflow-wrap:anywhere;white-space:pre-wrap;max-height:115px;overflow:auto}
+.stageLabel{color:var(--ink);font-size:12px;font-weight:600;overflow-wrap:anywhere}
+#board textarea,#board input:not([type=checkbox]){background:#fff;border:1px solid var(--line);padding:9px 11px}
+#board textarea{font-size:14px;display:block;margin:5px 0 16px}
+#board label{margin:0;font-size:13px}
+#board input[type=checkbox]{width:16px;height:16px;vertical-align:middle;accent-color:var(--ink)}
+#roster{margin:9px 0 18px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.participant{display:grid;align-items:center;grid-template-columns:150px 88px minmax(140px,1fr) 150px 92px 92px;gap:8px;padding:6px 12px;border-bottom:1px solid #eef1f1}
+.participant:last-child{border:0}
+.participant:has(.pick:checked){background:#ecf7f2}
+.participant label{cursor:pointer}
+.participant input:not([type=checkbox]){font-size:12px;min-width:0}
+.participant .role:last-child{grid-column:3/-1}
+#board .participant input:not([type=checkbox]){padding:6px 8px}
+#labError{font-size:13px;color:#923e24;overflow-wrap:anywhere;background:#fff3ec}
+#labError:not(:empty){padding:12px 24px}
+#board details{font-size:13px;margin:8px 0}
+#board details pre{max-height:230px;overflow:auto;background:#f4f7f6;padding:12px;border-radius:10px}
+#board .studioActions{position:sticky;bottom:0;background:white;border-top:1px solid var(--line);margin-top:18px;padding:14px 0}
+.studioActions small{flex:1;min-width:170px;color:#506562;font-size:13px}
+#sourceList label:has(.reference){display:inline-block;background:#f1f6f4;padding:7px 12px;border-radius:9px;margin:0 7px 12px 0}
+#comparisons{display:flex;align-items:stretch;gap:14px;overflow-x:auto;padding:13px 0;scroll-snap-type:x proximity}
+.resultCard{flex:1 0 min(335px,95%);min-width:0;border:1px solid #dbe5e2;padding:17px;border-radius:14px;display:flex;flex-direction:column;scroll-snap-align:start}
+.resultCard .labbar b{flex:1;overflow-wrap:anywhere}
+.resultCard small{margin:7px 0}
+.jobState{font-size:12px;padding:3px 8px;background:#fff2db;color:#98631c;border-radius:8px}
+.jobState[data-status=done]{background:#ddf3eb;color:var(--ink)}
+.jobState[data-status=error]{background:#ffebe4;color:#a54720}
+.jobState[data-status=running]{background:#e4edff;color:#305c95}
+#board .jobText{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.85 "Segoe UI","Microsoft YaHei UI",sans-serif;max-height:44vh;overflow:auto;border-top:1px solid var(--line);padding-top:12px}
+.jobActions{margin-top:auto;font-size:12px;gap:4px}
+.jobActions button:not(.primary){background:#eff5f3;color:var(--ink)}
+@media(max-width:900px){
+ .participant{grid-template-columns:1fr 1fr 1fr}
+ .participant label{grid-column:span 2}
+ .participant .role,.participant .role:last-child{grid-column:1/-1}
+ #board{padding:14px 12px 0}
+ .studioHead{padding:10px}
+ .studioHead h2{font-size:16px}
+ .studioHead select{order:3;width:100%;max-width:none}
+}
+#roster small button{font-size:12px;color:var(--ink);background:#e5f1ed;padding:4px 9px}
+#preset{font-size:13px;margin:7px 0 10px;max-width:100%}
