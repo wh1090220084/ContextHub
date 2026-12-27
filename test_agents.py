@@ -103,6 +103,13 @@ with tempfile.TemporaryDirectory() as folder:
         nodes.first.drag_to(nodes.nth(1))
         assert "研究员" in nodes.first.inner_text()
         pick("并行分析 → 交叉评审")
+        with page.expect_download() as export:
+            pick("导出当前编排")
+        bundle=app.DATA/"workflow.json"
+        export.value.save_as(bundle)
+        pick("本地拆分")
+        expect(nodes).to_have_count(1)
+        page.set_input_files("#flowImport",str(bundle))
         expect(page.locator(".flowMap path")).to_have_count(3)
         pick("启动任务")
         replies=page.locator(".agentStep textarea")
@@ -118,6 +125,9 @@ with tempfile.TemporaryDirectory() as folder:
         pick("提交并继续")
         page.locator(".flowNode.skipped").wait_for()
         assert page.locator(".flowNode.done").count()==3
+        pick("项目监控")
+        page.get_by_text("查看记录",exact=True).first.wait_for()
+        print("PASS portable workflow and project monitor")
         print("PASS drag, parallel manual steps, draft retention and review gate")
         pick("角色与记忆")
         page.fill("#aMemory","research notes")

@@ -78,3 +78,14 @@ with tempfile.TemporaryDirectory() as tmp:
     wait(ident,"scheduled")
     wait(ident,"done")
     print("PASS out-of-order manual replies, duplicate rejection, scheduled start and cancellation")
+    job=wait(start([node("finish",[],until="result-finish",rounds=3)]),"done")
+    assert job["steps"][0]["attempts"]==1
+    denied(lambda:start([node("X",[])],repeat=2))
+    start([node("repeat",[])],repeat=3,runAt=agents.now()+60000)
+    future=[r for r in call("monitor") if r["status"]=="scheduled"]
+    dates=sorted(r["runAt"] for r in future)
+    assert len(dates)==3 and dates[-1]-dates[0]==172800000
+    for row in future:
+        call("stop",id=row["id"],cursor=0)
+    assert not agents.SCHEDULED
+    print("PASS bounded repeat, project monitor and early acceptance")

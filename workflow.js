@@ -107,6 +107,11 @@ const Workflow=(()=>{
   if(isDirect(byId(s.id).route)){
    choice('失败重试','retries',[[0,'不重试'],[1,'重试 1 次'],[2,'重试 2 次']])
    choice('自检迭代','rounds',[[1,'仅执行 1 轮'],[2,'修订至第 2 轮'],[3,'修订至第 3 轮']])
+   const until=document.createElement('input')
+   until.placeholder='提前结束修订的末行标记，例如【通过】'
+   until.maxLength=100;until.value=s.until||''
+   until.oninput=()=>{s.until=until.value;preview()}
+   pane.append(until)
    choice('备用模型 · 沿用原角色记忆','backup',[['','不切换'],...roles.filter(r=>isDirect(r.route)&&r.id!==s.id).map(r=>[r.id,r.name+' · '+r.route+' '+r.model])])
   }
   card.append(pane)

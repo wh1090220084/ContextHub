@@ -76,7 +76,34 @@ $('#agents').onclick=async()=>{
  }
  const rowLabel=r=>r.name+' · '+r.route+(r.route.endsWith(' API')?' / '+r.model:'')
  const roleOptions=()=>roles.map(r=>[r.id,rowLabel(r)])
- $('#agentTabs').append(btn('任务编排',plan),btn('角色与记忆',()=>editor(roles[0])),btn('执行记录',()=>records()))
+ $('#agentTabs').append(btn('任务编排',plan),btn('角色与记忆',()=>editor(roles[0])),btn('执行记录',()=>records()),btn('项目监控',monitor))
+ async function monitor(){
+  const v=tab('项目监控')
+  const left=block('agentList','<h3>最近 100 轮</h3>')
+  const right=block('agentPanel')
+  body.append(left,right)
+  async function tick(){
+   const rows=await call('monitor')
+   if(!current(v))return
+   left.replaceChildren(block('agentMeta','项目最近 '+rows.length+' 轮 · 每 5 秒更新'))
+   right.replaceChildren()
+   for(const key of Object.keys(labels)){
+    const count=rows.filter(r=>r.status===key).length
+    if(count)left.append(block('agentRow','<b>'+count+'</b>'+labels[key]))
+   }
+   left.append(block('agentMeta','计入已完成调用约 '+fmt(rows.reduce((sum,r)=>sum+r.tokens,0))+' tokens'))
+   for(const r of rows){
+    const a=project.tasks.find(x=>x.uid===r.task)
+    const card=block('agentStep','<strong>'+esc(a?.name||'原任务已移除')+'</strong> · '+labels[r.status]+' '+r.cursor+'/'+r.total)
+    card.append(block('agentMeta',esc(r.goal)+' · '+timeLabel(r.runAt||r.started)+' · '+fmt(r.tokens)+' tokens'))
+    if(a===task)card.append(btn('查看记录',()=>records(r.id)))
+    else if(a)card.append(btn('切换任务',async()=>{desk.close();document.querySelector('nav .task[data-i="'+state.i+'"][data-j="'+project.tasks.indexOf(a)+'"]').click()}))
+    right.append(card)
+   }
+   timerId=setTimeout(()=>tick().catch(e=>toast(e.message)),5000)
+  }
+  await tick()
+ }
  function editor(original){
   tab('角色与记忆')
   const r=structuredClone(original||makeRole(['','',''],task.platform))
@@ -119,6 +146,7 @@ $('#agents').onclick=async()=>{
   body.append(left,right)
   bind($('#aGoal'),goal,'text',preview)
   const policy=block('flowPolicy','<label><input type="checkbox"> 同等匹配下优先低价 API</label><small>比较多模型协作中填写的输入与输出单价之和，再按评分排序。</small>')
+  policy.append(block('agentMeta','<label>本地拆分 · 单步预估上限（元）<input id="routeBudget" type="number" min="0" step="0.01" placeholder="留空不限"></label>按共享输入和 1000 个输出 Token 估算，排除无定价 API。手动平台和 CLI 不受限。'))
   policy.querySelector('input').checked=preferCost
   policy.querySelector('input').onchange=e=>preferCost=e.target.checked
   $('#aSplit').before(policy)
@@ -132,7 +160,14 @@ $('#agents').onclick=async()=>{
   $('#aSplit').append(btn('本地拆分',()=>{
    const parts=goal.text.split(/[\n;；]+/).map(x=>x.trim()).filter(Boolean)
    if(!parts.length||parts.length>8)throw Error('请提供 1 至 8 项任务')
-   const candidates=roles.filter(r=>!status(r).startsWith('需')&&!status(r).startsWith('缺'))
+   const limit=$('#routeBudget').valueAsNumber
+   const tokens=planContext(project,task,goal.text,task.policy).tokens
+   const candidates=roles.filter(r=>{
+    if(status(r).startsWith('需')||status(r).startsWith('缺'))return false
+    if(!r.route.endsWith(' API')||Number.isNaN(limit))return true
+    const {inputRate,outputRate}=Workflow.price(r)
+    return inputRate!=null&&outputRate!=null&&(tokens*inputRate+1000*outputRate)/1e6<=limit
+   })
    if(!candidates.length)throw Error('请先配置可用角色')
    steps=parts.map(instruction=>({...stepFor(matchRole(instruction,candidates,rating,preferCost?cost:()=>0)),instruction}));draw()
   }),engine,btn('用模型拆分',async()=>{
@@ -155,6 +190,39 @@ $('#agents').onclick=async()=>{
   }))
   function templates(){
    const host=$('#aTemplates');host.replaceChildren()
+   const upload=document.createElement('input')
+   upload.type='file';upload.hidden=true;upload.accept='.json';upload.id='flowImport'
+   upload.onchange=async()=>{
+    const file=upload.files[0];upload.value=''
+    if(!file)return
+    if(file.size>512000)throw Error('模板不能超过 500 KB')
+    const data=JSON.parse(await file.text())
+    if(data.format!=='ContextHub.flow.1'||!Array.isArray(data.steps)||!data.steps.length||data.steps.length>8)throw Error('模板格式错误')
+    function role(name){
+     const r=roles.find(x=>x.name===name)
+     if(!r)throw Error('请先创建同名角色：'+String(name).slice(0,80))
+     return r.id
+    }
+    const draft=data.steps.map((x,i)=>{
+     if(!Array.isArray(x.deps)||!x.deps.every(n=>Number.isInteger(n)&&n>=0&&n<i)||new Set(x.deps).size!==x.deps.length)throw Error('模板依赖无效')
+     if(![0,1,2].includes(x.retries)||![1,2,3].includes(x.rounds)||!['has','missing','last'].includes(x.match))throw Error('模板策略无效')
+     if(![x.instruction,x.tool,x.query,x.condition,x.until].every(s=>typeof s==='string'&&s.length<=6000)||x.condition.length>200||x.until.length>100)throw Error('模板文本无效')
+     if(x.tool&&!local.tools.some(item=>item.name===x.tool))throw Error('未知工具')
+     return {id:role(x.agent),instruction:x.instruction,deps:x.deps,condition:x.condition,match:x.match,tool:x.tool,query:x.query,
+      retries:x.retries,rounds:x.rounds,until:x.until,backup:x.backup?role(x.backup):''}
+    })
+    if(current(v)&&confirm('按当前项目角色载入 '+draft.length+' 步，替换当前草稿。启动前请检查工具、查询和主备平台。')){
+     steps=draft;draw()
+    }
+   }
+   host.append(upload,btn('导入模板',()=>upload.click()),btn('导出当前编排',()=>{
+    if(!steps.length)throw Error('请先添加步骤')
+    const data=steps.map((s,i)=>({agent:byId(s.id).name,instruction:s.instruction,tool:s.tool,query:s.query,deps:Workflow.deps(s,i),
+     match:s.match||'has',condition:s.condition||'',rounds:Number(s.rounds||1),retries:Number(s.retries||0),until:s.until||'',backup:byId(s.backup)?.name||''}))
+    const a=document.createElement('a')
+    a.download='ContextHub.flow.json';a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'ContextHub.flow.1',steps:data},null,2)],{type:'application/json'}))
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+   }))
    for(const f of project.pipelines){
     const row=block('agentRow')
     row.append(btn(f.name,()=>{steps=structuredClone(f.steps);draw()}),btn('移除',async()=>{
@@ -177,7 +245,7 @@ $('#agents').onclick=async()=>{
     return {agent:r.name,roleId:r.id,role:r.role,memory:r.memory,route:r.route,model:r.route.endsWith(' API')?r.model:'',
      deps:Workflow.deps(s,i),condition:s.condition||'',negate:s.match==='missing',lastLine:s.match==='last',
      retries:isDirect(r.route)?Number(s.retries||0):0,rounds:isDirect(r.route)?Number(s.rounds||1):1,
-     fallback:backup?{route:backup.route,model:backup.model||''}:null,
+     fallback:backup?{route:backup.route,model:backup.model||''}:null,until:s.until||'',
      instruction:s.instruction,tool:s.tool,query:s.tool?s.query:''}
    })
   }
@@ -212,6 +280,7 @@ $('#agents').onclick=async()=>{
    draw()
   }))
   const date=block('flowDate','<label>预约启动 · 留空立即执行<input id="runAt" type="datetime-local"></label>')
+  date.append(block('agentMeta','<label>预约次数 · 每隔 24 小时一次<input id="aRepeat" value="1" type="number" min="1" max="7"></label>'))
   $('#aRun').before(date)
   function draw(){
    const host=$('#aSteps');host.replaceChildren()
@@ -258,7 +327,10 @@ $('#agents').onclick=async()=>{
    const runAt=$('#runAt').value?new Date($('#runAt').value).getTime():0
    for(const s of list)if(s.fallback)checkRole(s.fallback)
    if(!confirm((runAt?'预约 '+timeLabel(runAt):'立即启动')+'。最多四步并行，自动调用所选工具，主备平台可能收到共享任务、角色记忆、上游输出及工具结果。重试和迭代可能产生额外费用。关闭页面后后台继续。\n'+list.map((s,i)=>(i+1)+' · '+s.agent+' → '+s.route+' '+s.model+(s.tool?' + '+s.tool+' '+s.query:'')+' · '+s.rounds+' 轮 · 重试 '+s.retries+(s.fallback?' · 备用 '+s.fallback.route+' '+s.fallback.model:'')).join('\n')+(base.over?'\n共享输入超出预算，请核对。':'')))return
-   const job=await call('start',{goal:goal.text,base:base.prompt,steps:list,runAt,confirmed:true,keys:credentials(list)})
+   const repeat=$('#aRepeat').valueAsNumber
+   if(!Number.isInteger(repeat)||repeat<1||repeat>7||repeat>1&&!runAt)throw Error('重复预约需指定启动时间，最多 7 次')
+   if(repeat>1&&!confirm('将同一输入快照每隔 24 小时执行一次，共 '+repeat+' 次。每次可能单独计费，需在执行记录中逐条取消。确认预约？'))return
+   const job=await call('start',{goal:goal.text,base:base.prompt,steps:list,runAt,repeat,confirmed:true,keys:credentials(list)})
    if(current(v))await records(job.id)
   },true));templates();draw()
  }
@@ -276,7 +348,7 @@ $('#agents').onclick=async()=>{
   id??=rows[0].id
   for(const row of rows){
    const b=btn(row.goal.slice(0,50),()=>records(row.id))
-   b.append(block('agentMeta',labels[row.status]+' · '+timeLabel(row.started)))
+   b.append(block('agentMeta',labels[row.status]+' · '+timeLabel(row.runAt||row.started)))
    if(id===row.id)b.className='active'
    left.append(b)
   }
@@ -286,7 +358,7 @@ $('#agents').onclick=async()=>{
    if(!current(v))return
    if(job){
     updated=job.updated
-    left.querySelector('.active .agentMeta').textContent=labels[job.status]+' · '+timeLabel(job.started)
+    left.querySelector('.active .agentMeta').textContent=labels[job.status]+' · '+timeLabel(job.runAt||job.started)
     show(job)
    }
    if(!job||['running','pausing','scheduled'].includes(job.status))timerId=setTimeout(()=>poll().catch(e=>toast(e.message)),1100)

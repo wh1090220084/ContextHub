@@ -99,7 +99,7 @@ def graph(rows):
                 raise ValueError("备用模型仅支持 API 和 CLI")
             node["fallback"] = dict(route=route,model=string(fallback.get("model",""),160,route not in APIS))
         node.update(deps=deps,state="pending",condition=condition,negate=row.get("negate") is True,lastLine=row.get("lastLine") is True,
-                    retries=retries,rounds=rounds,usage=[])
+                    retries=retries,rounds=rounds,usage=[],until=string(row.get("until",""),100,True))
         nodes.append(node)
     return nodes
 
@@ -210,7 +210,7 @@ def execute(data,scope,index,keys,generate,wake):
                     outputs=count(response.get("outputs"),answer),estimated=any(type(response.get(k)) is not int for k in ("inputs","outputs"))))
                 s["retry"]=0
                 s["round"]=s.get("round",0)+1
-                if s["round"]==s["rounds"]:
+                if s["round"]==s["rounds"] or (s.get("until") and answer.splitlines()[-1].strip()==s["until"]):
                     finish(s,answer)
                     save(data,job)
                     return
@@ -314,6 +314,21 @@ def handle(data, d, generate):
     if not task or not any(t.get("uid")==task for t in project["tasks"]):
         raise ValueError("请先保存当前任务")
     with LOCK:
+        if action=="monitor":
+            with closing(connection(data)) as c:
+                rows=c.execute("SELECT body FROM jobs WHERE owner=? ORDER BY started DESC LIMIT 100",(owner,))
+                items=[]
+                for row in rows:
+                    job=json.loads(row[0])
+                    phase=job["status"]
+                    if (phase in ("running","pausing") and job["id"] not in ACTIVE or
+                            phase=="scheduled" and job["id"] not in SCHEDULED):
+                        phase="paused"
+                    usage=[u for s in job["steps"] for u in s.get("usage",[])]
+                    items.append(dict(id=job["id"],task=job["task"],goal=job["goal"][:100],status=phase,
+                        started=job["started"],runAt=job.get("runAt"),cursor=job["cursor"],total=len(job["steps"]),
+                        tokens=sum(u.get("inputs",0)+u.get("outputs",0) for u in usage)))
+                return items
         if action == "list":
             with closing(connection(data)) as c:
                 rows = c.execute("SELECT body FROM jobs WHERE owner=? AND task=? ORDER BY started DESC LIMIT 100",
@@ -324,7 +339,7 @@ def handle(data, d, generate):
                     if (item["status"] in ("running","pausing") and item["id"] not in ACTIVE or
                             item["status"]=="scheduled" and item["id"] not in SCHEDULED):
                         item["status"]="paused"
-                    summary.append({k:item[k] for k in ("id","goal","status","started","cursor")})
+                    summary.append({k:item.get(k) for k in ("id","goal","status","started","cursor","runAt")})
                 return summary
         if action == "start":
             if not 1 <= len(d["steps"]) <= 8:
@@ -336,9 +351,12 @@ def handle(data, d, generate):
                     raise ValueError("请先在工具与技能中授权所选工具")
             job = dict(id=uuid.uuid4().hex, owner=owner, task=task, started=now(), status="running",
                        goal=string(d["goal"],6000), base=string(d["base"],2000000), cursor=0, steps=steps)
+            repeat=d.get("repeat",1)
+            if type(repeat) is not int or not 1<=repeat<=7 or (repeat>1 and not d.get("runAt")):
+                raise ValueError("周期预约需要指定启动时间和 1 至 7 次执行")
             if d.get("runAt"):
-                if type(d["runAt"]) is not int or not now()<d["runAt"]<=now()+30*86400000:
-                    raise ValueError("请选择未来 30 天内的时间")
+                if type(d["runAt"]) is not int or not now()<d["runAt"]<=now()+(31-repeat)*86400000:
+                    raise ValueError("所有预约均需在未来 30 天内")
                 job.update(status="scheduled",runAt=d["runAt"])
         else:
             job = read(data,owner,task,d["id"])
@@ -379,6 +397,10 @@ def handle(data, d, generate):
             keys = {k:v for k,v in d.get("keys",{}).items() if k+" API" in APIS and isinstance(v,str)}
             if job["status"]=="scheduled":
                 schedule(data,job,keys,generate)
+                for n in range(1,repeat):
+                    future=dict(job,id=uuid.uuid4().hex,runAt=job["runAt"]+n*86400000)
+                    save(data,future)
+                    schedule(data,future,keys.copy(),generate)
             else:
                 launch(data,job,keys,generate)
         return job

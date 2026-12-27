@@ -110,12 +110,27 @@ $('#context').onclick=()=>{
 $('#attach').onclick=()=>{$('#context').click();$('#files').click()}
 const provider=()=>t.platform.split(' ')[0]
 $('#settings').onclick=()=>{
- modal('API 设置','<p>使用服务商 API 额度。密钥仅在页面与运行中的本机服务内存里保留，刷新后需重新输入。已启动的 Agent 后台步骤可继续使用本轮密钥。</p><select id="service"><option>OpenAI</option><option>Gemini</option><option>Qwen</option></select><small id="region"></small>'+field('模型 ID（按服务商控制台填写）','model')+'<label>API Key<input type="password" autocomplete="off" id="key" required></label>','保存并切换',()=>{
- const name=$('#service').value;keys[name]=$('#key').value.trim();state.models[name]=$('#model').value.trim();t.platform=name+' API';render();return save()
+ modal('API 设置','<p>默认只在内存中使用密钥。可选用 Windows 凭据管理器保存，刷新后需重新启用。API 可能产生费用。</p><select id="service"><option>OpenAI</option><option>Gemini</option><option>Qwen</option></select><small id="region"></small>'+field('模型 ID（按服务商控制台填写）','model')+'<label>API Key<input type="password" autocomplete="off" id="key"></label><label><input type="checkbox" id="keepKey"> 将新密钥保存到 Windows 凭据管理器</label><div id="vaultActions"></div>','保存并切换',async()=>{
+ const name=$('#service').value,key=$('#key').value.trim()
+ if(key.startsWith('vault:'))throw Error('请填写真实密钥或启用已保存凭据')
+ if($('#keepKey').checked&&!key)throw Error('请填写新密钥')
+ if(!key&&!keys[name])throw Error('请填写密钥或启用已保存凭据')
+ if(key)keys[name]=$('#keepKey').checked?await api('vault',{provider:name,key,action:'store',confirmed:true}):key
+ state.models[name]=$('#model').value.trim();t.platform=name+' API';render();return save()
  })
  const service=$('#service')
  if(t.platform.endsWith('API'))service.value=provider()
- service.onchange=()=>{$('#model').value=state.models[service.value]||'';$('#key').value=keys[service.value]||'';$('#region').textContent={OpenAI:'api.openai.com',Gemini:'generativelanguage.googleapis.com',Qwen:'中国内地 · dashscope.aliyuncs.com'}[service.value]}
+ service.onchange=()=>{$('#model').value=state.models[service.value]||'';$('#key').value='';$('#key').placeholder=keys[service.value]?'已启用 · 留空继续使用':'请输入密钥';$('#keepKey').checked=false;$('#region').textContent={OpenAI:'api.openai.com',Gemini:'generativelanguage.googleapis.com',Qwen:'中国内地 · dashscope.aliyuncs.com'}[service.value]}
+ for(const [action,label] of [['use','启用已保存凭据'],['forget','删除已保存凭据']]){
+  $('#vaultActions').append(actionButton(label,async()=>{
+   const provider=service.value
+   if(action==='forget'&&!confirm('移除 Windows 中 ContextHub 保存的 '+provider+' 密钥？'))return
+   const value=await api('vault',{provider,action,confirmed:true})
+   if(action==='use')keys[provider]=value
+   else delete keys[provider]
+   if(service.value===provider){$('#key').value='';$('#key').placeholder=action==='use'?'已启用 · 留空继续使用':'凭据已删除';$('#keepKey').checked=false}
+  }))
+ }
  service.onchange()
 }
 function background(){
@@ -243,6 +258,8 @@ document.addEventListener('hub:return',async e=>{
   return ack(saved&&!failed?{ok:true}:{error:'未找到交接任务，请在原窗口手动录入'})
  }
  task.messages.push({role:'assistant',text,source:name,receipt:id})
+ const transfer=task.transfers?.find(r=>r.id===id)
+ if(transfer)transfer.status='已收到回复'
  delete task.links[id]
  if(task.pending===name)task.pending=Object.values(task.links).at(-1)||''
  try{
@@ -252,5 +269,10 @@ document.addEventListener('hub:return',async e=>{
  }catch{ack({error:'保存未成功，请保留回答并刷新原窗口后重试'})}
 })
 $('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web → 预览交接 → 勾选关联并自动归档 → 打开并填入。核对发送后，使用「同步管理」恢复原会话。未勾选时可手动提取回答。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
-$('#extension').addEventListener('click',()=>$('#folder').value=String.raw`D:\研究项目\多平台共享上下文\extension`)
+$('#extension').addEventListener('click',async()=>{
+ const folder=$('#folder')
+ folder.readOnly=true;$('#ok').disabled=true
+ const path=await api('extension-path')
+ if(folder.isConnected){folder.value=path;$('#ok').disabled=false}
+})
 dialog.addEventListener('close',()=>$('#ok').className='primary')

@@ -3,8 +3,9 @@
 <title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="collab.css"><link rel="stylesheet" href="knowledge.css">
 <link rel="stylesheet" href="toolbox.css"><link rel="stylesheet" href="agents.css">
 <body><aside>
-<div class="brand"><b>◈</b> ContextHub <small>0.9</small></div>
+<div class="brand"><b>◈</b> ContextHub <small>1.0</small></div>
 <button class="primary" id="add">＋　新建项目</button>
+<button id="transfer">⇄　迁移任务</button>
 <button id="collab">◇　多模型协作</button>
 <button id="agents">◎　Agent 中心</button>
 <button id="knowledge">▤　项目知识库</button>
@@ -13,6 +14,7 @@
 <button id="library">▱　项目目录</button>
 <div class="caption">我的项目</div><nav></nav>
 <button id="import">⇩　客户端会话</button><button id="facts">◇　任务记忆</button><button id="settings">⚙　API 设置</button>
+<button id="safe">▣　备份与恢复</button>
 <button id="extension">◇　安装 Chrome 扩展</button><div id="saved">本机工作空间</div></aside>
 <main>
 <header><button id="menu" title="切换项目栏">☰</button><span id="crumb"></span><button id="snapshots">任务快照</button><button id="sync">同步管理</button><button id="edit" title="修改任务名称和状态">编辑任务</button><button id="context">☷　共享上下文</button><button id="toggleRail" title="切换任务概览">◫</button></header>
@@ -38,5 +40,7 @@
  <div id="board"></div><div id="labError" role="alert"></div>
 </dialog>
 <dialog id="agentDesk" aria-label="Agent 中心"></dialog>
+<link rel="stylesheet" href="transfer.css">
 <script src="workflow.js" defer></script>
+<script src="transfer.js" defer></script>
 <div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="knowledge.js"></script><script src="toolbox.js"></script><script src="agents.js"></script><script src="sync.js"></script></body></html>

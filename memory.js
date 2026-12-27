@@ -146,6 +146,7 @@ function planContext(project,task,q,config={},delta=null){
  append('user',request)
  const tokens=Math.max(estimate(prompt),messages.reduce((n,m)=>n+estimate(m.content)+5,4))
  return {prompt,messages,tokens,budget:opt.budget,over:tokens>opt.budget,
+  originals:[...picked],excerpt:clipped?selected[0]?.n:null,
   count:selected.length,total:rows.length,fileCount:included.length,fileTotal:files.length,
   facts:kept.length,mode:opt.mode,omitted:rows.length-selected.length,clipped,
   skipped:files.filter(f=>!included.includes(f)).map(f=>f.name)}

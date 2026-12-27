@@ -1,0 +1,17 @@
+#transfer{margin-top:8px;background:#e0efea;color:var(--ink);font-weight:600}
+#transfer:hover{background:#d3e8e1}
+#transferTitle{font-weight:600;color:var(--ink)}
+.transferGrid,#transferCounts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#transferCounts{grid-template-columns:repeat(4,1fr);margin:10px 0}
+#transferCounts>div{background:#f2f7f5;color:#586b66;padding:11px;border-radius:10px;font-size:12px}
+#transferCounts strong{display:block;color:#116456;font-size:19px;font-variant-numeric:tabular-nums}
+#transferInfo{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#176553;padding:8px 0}
+#transferInfo.caution{color:#955309}
+.handoff details{padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.handoff summary{cursor:pointer;font-weight:500}
+#transferExtras,#vaultActions,#packageActions{display:flex;gap:4px;flex-wrap:wrap;margin:12px 0;font-size:13px;color:var(--ink)}
+#transferExtras button,#vaultActions button,#packageActions button,#backupList button{background:#edf5f1}
+#transferChannel{margin-top:9px}
+#backupList{max-height:32vh;overflow:auto}#backupList .file{padding:6px}
+@media(max-width:560px){#transferCounts{grid-template-columns:1fr 1fr}.transferGrid{grid-template-columns:1fr}.transferGrid label{margin:4px 0}}
+@media(max-height:850px){aside>button{padding-block:5px}aside .brand{margin-bottom:10px}aside .caption{margin-top:9px}}

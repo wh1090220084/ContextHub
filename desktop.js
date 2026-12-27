@@ -14,11 +14,15 @@ async function desktopMessages(target,source,rows){
     delete target.outgoing[clientOf(source)]
     source.through=ticket.through
     source.context=ticket.context
+    source.transferId=ticket.transferId
     source.received=true
     continue
    }
   }
   if(m.role==='assistant'&&source.received){
+   const transfer=target.transfers?.find(x=>x.id===source.transferId)
+   if(transfer)transfer.status='已收到回复'
+   delete source.transferId
    if(target.pending===clientOf(source))target.pending=''
    source.received=false
   }
