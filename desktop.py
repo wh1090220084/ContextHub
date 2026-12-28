@@ -2,12 +2,37 @@
 import hashlib
 import json
 import re
+import subprocess
+import shutil
+import sys
+import time
 from pathlib import Path
 
 ROOTS = {"WorkBuddy": Path.home()/".workbuddy"/"projects",
          "WorkBuddy AI": Path.home()/".workbuddy-ai"/"projects"}
 UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 QUERY = re.compile(r"<user_query>(.*?)</user_query>", re.S)
+
+_discovery=(0,{})
+
+def discover(apps):
+    global _discovery
+    if time.monotonic()<_discovery[0]:
+        return _discovery[1]
+    result={"Codex CLI":{"installed":bool(shutil.which("codex.cmd"))}}
+    if sys.platform=="win32":
+        script="""$ErrorActionPreference='Stop'
+        Get-Process | Where-Object {$_.ProcessName -in 'ChatGPT','WorkBuddy-app','WorkBuddyAI-app'} | Select-Object -ExpandProperty ProcessName -Unique
+        Get-StartApps | Where-Object {$_.Name -in 'ChatGPT','WorkBuddy','WorkBuddy AI'} | Select-Object -ExpandProperty AppID"""
+        try:
+            names=subprocess.check_output(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
+                creationflags=subprocess.CREATE_NO_WINDOW,timeout=10,stderr=subprocess.DEVNULL).decode("ascii","ignore").splitlines()
+            for name,process in {"ChatGPT":"ChatGPT","WorkBuddy":"WorkBuddy-app","WorkBuddy AI":"WorkBuddyAI-app"}.items():
+                result[name]=dict(installed=apps[name] in names or process in names,running=process in names)
+        except (OSError,subprocess.SubprocessError):
+            pass
+    _discovery=(time.monotonic()+55,result)
+    return result
 
 
 def files(client):

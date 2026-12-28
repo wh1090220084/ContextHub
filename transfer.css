@@ -1,6 +1,16 @@
 #transfer{margin-top:8px;background:#e0efea;color:var(--ink);font-weight:600}
 #transfer:hover{background:#d3e8e1}
 #transferTitle{font-weight:600;color:var(--ink)}
+#buddyBar[hidden]{display:none}
+#channelBar:not([hidden]){display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:#42665d;margin:6px 0}
+#channelManual,#webRelease{padding:3px 8px;background:#edf5f1}
+#buddyBar{flex-wrap:wrap;font-size:12px;color:var(--ink);margin-top:5px;gap:5px}
+#buddyBar button{background:#edf5f1;padding:4px 8px}
+#buddyMode{font:inherit;max-width:115px;padding:4px 6px;color:#105b50}
+#buddyState{flex:1;min-width:120px}
+#buddyConnect summary{color:var(--ink);cursor:pointer;margin-top:12px}
+#buddyConnect{overflow-wrap:anywhere}
+#buddyConnect button{background:#edf5f1;margin:6px 4px 0 0}
 .transferGrid,#transferCounts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #transferCounts{grid-template-columns:repeat(4,1fr);margin:10px 0}
 #transferCounts>div{background:#f2f7f5;color:#586b66;padding:11px;border-radius:10px;font-size:12px}

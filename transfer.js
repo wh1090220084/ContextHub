@@ -96,6 +96,9 @@ function openTransfer(){
   refresh()
   if(before.plan.prompt!==current.plan.prompt)throw Error('资料有更新，请核对后再试')
   const {name,question,plan,channel}=current
+  if(channel==='buddy'&&buddyTicket())throw Error('请先等待本轮 WorkBuddy 回答')
+  if(channel==='webSend'&&!directExtension)throw Error('请先连接 Chrome 扩展 0.5.0，或选择手动交接')
+  if(channel==='webSend'&&source.web?.[name]?.delivery)throw Error('请先等待本轮网页回复')
   if(plan.over)throw Error('超出预算，请更换范围或调整迁移设置')
   const provider=name.split(' ')[0]
   if(name.endsWith(' API')&&(!keys[provider]||!state.models[provider]))throw Error('请先在 API 设置中配置 '+provider+' 的模型与密钥')
@@ -120,6 +123,16 @@ function openTransfer(){
   }
   source.transfers=[entry,...(source.transfers||[])].slice(0,30)
   source.platform=name
+  if(['buddy','webSend','codexChat'].includes(channel)){
+   input.value=question
+   dialog.close()
+   render()
+   await save()
+   if(channel==='webSend')await deliverWeb(source,name,question,plan,entry)
+   else if(channel==='codexChat')await sendCodexChat(source,question,plan,entry)
+   else await sendBuddy(source,question,plan,entry)
+   return false
+  }
   if(question)source.messages.push({role:'user',source:name,text:question})
   if(channel!=='direct')source.pending=name
   input.value=''
@@ -163,12 +176,18 @@ function openTransfer(){
   line.textContent=timeLabel(r.ts)+' · '+r.from+' → '+r.name+' · '+r.status+' · 原文 '+r.count+'/'+r.total+' · 文件 '+r.files+' · 快照 #'+r.snap
   $('#transferHistory').append(line)
  }
+ const manual=document.createElement('label')
+ manual.innerHTML='<input type="checkbox" id="transferManual"> 手动交接（复制或仅填入）'
+ $('#alsoLaunch').before(manual)
+ $('#transferManual').onchange=refresh
  function refresh(){
   const name=target.value,question=$('#nextRequest').value.trim()
   const extra=[...selected].map(i=>items[i]).map(x=>({kind:'result',title:'相关记忆 · '+x.name,time:'本次交接',text:x.f.text}))
   const taskCopy={...source,assists:[...(source.assists||[]),...extra]}
   const plan=planContext(pr,taskCopy,question,{...policy,mode:mode.value})
-  const channel=isDirect(name)?'direct':isWeb(name)&&linked?'web':'copy'
+  manual.hidden=!buddy(name)&&!isWeb(name)&&name!=='ChatGPT'
+  const byHand=!manual.hidden&&$('#transferManual').checked
+  const channel=byHand?(isWeb(name)&&linked?'web':'copy'):buddy(name)?'buddy':isWeb(name)?'webSend':isCodexChat(name)?'codexChat':'direct'
   current={name,question,plan,channel}
   $('#transferText').value=plan.prompt
   $('#transferCounts').innerHTML=[['消息原文',plan.originals.length+'/'+plan.total],['文本文件',plan.fileCount+'/'+plan.fileTotal],['知识引用',source.refs?.length||0],['技能与资料',taskCopy.assists.length]].map(([k,n])=>'<div><strong>'+n+'</strong>'+k+'</div>').join('')
@@ -184,6 +203,10 @@ function openTransfer(){
   $('#alsoLaunch').hidden=channel!=='copy'
   $('#transferChannel').textContent='先保存任务快照。仅发送预览文本，不上传原始附件或平台内部状态。'+({copy:'请在目标平台粘贴并发送。',web:'扩展会打开新会话并尝试填入，请核对后发送。',direct:'直接调用模型，回复会加入当前任务。'}[channel])
   $('#ok').textContent={copy:'复制并切换',web:'打开并填入',direct:'发送并切换'}[channel]
+  if(['buddy','webSend','codexChat'].includes(channel)){
+   $('#ok').textContent='发送'
+   $('#transferChannel').textContent=channel==='buddy'?'优先续聊已关联的 '+name+' 会话。无关联时会提示在前台新建项目。':channel==='webSend'?'在 Chrome 后台续聊或新建网页会话，自动回传回答。':'通过本机 Codex CLI 续聊或新建项目，自动回传回答。'
+  }
   $('#ok').disabled=plan.over
  }
  mode.onchange=target.onchange=$('#nextRequest').oninput=refresh
@@ -198,7 +221,7 @@ function openTransfer(){
   const codex=name==='Codex CLI'?localSources(source).filter(s=>clientOf(s)==='Codex'&&s.active):[]
   if(name==='Codex CLI'&&codex.length!==1)throw Error('请从任务概览选择要续聊的 Codex 会话')
   input.value=$('#nextRequest').value;source.platform=name;render();await save();dialog.close()
-  if(codex.length)resumeCodex(codex[0]);else $('#send').click()
+  if(codex.length)resumeCodex(codex[0]);else sendCurrent(false)
  }))
  refresh()
 }

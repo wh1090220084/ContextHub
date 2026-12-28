@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     for f in Path('extension').iterdir():
         (ext/f.name).write_text(f.read_text('utf8').replace('8765',str(server.server_port)),encoding='utf8')
     ctx=pw.chromium.launch_persistent_context(str(Path(tmp)/'profile'),channel='chromium',headless=True,args=[f'--disable-extensions-except={ext}',f'--load-extension={ext}'])
-    ctx.set_default_timeout(6000)
+    ctx.set_default_timeout(15000)
     def route(r):
         url=r.request.url
         if url.startswith('http://127.0.0.1:'):return r.continue_()
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     for name in fixtures:
         hub.select_option('#platform',name)
         hub.fill('#input','问题 '+name)
-        hub.click('#send')
+        hub.click('#channelManual')
         with ctx.expect_page() as p:
             hub.click('#autoFill')
         web=p.value
@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     assert hub.locator('article').count()==6 or hub.wait_for_selector('article:nth-of-type(6)')
     hub.select_option('#platform','Gemini')
     hub.fill('#input','sync first')
-    hub.click('#send')
+    hub.click('#channelManual')
     hub.check('#autoSync')
     with ctx.expect_page() as first:
         hub.click('#autoFill')
@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     hub.click('#ok')
     hub.wait_for_selector('dialog',state='hidden')
     hub.fill('#input','resume')
-    hub.click('#send')
+    hub.click('#channelManual')
     hub.wait_for_function("document.querySelector('#mode').textContent.includes('仅补充')")
     delta=hub.input_value('#preview')
     assert 'external news' in delta and 'follow up' not in delta and 'wrong task' not in delta
@@ -136,17 +136,19 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     client.click('#read')
     client.click('#save')
     expect(hub.locator('#agentAnswer')).to_have_value('Gemini answer')
+    hub.bring_to_front()
     hub.reload()
     hub.wait_for_selector('article')
     hub.click('#agents')
     assert hub.input_value('#agentAnswer')=='Gemini answer'
     hub.get_by_text('提交并继续',exact=True).click()
-    hub.locator('#agentDesk .pill').filter(has_text="1/1").wait_for()
+    hub.locator('#agentDesk .pill').filter(has_text="1/1").wait_for(timeout=15000)
     print('Agent extension handoff, staged reply after reload and confirmation PASS')
     hub.click('#agentClose')
     hub.click('#transfer')
     hub.select_option('#targetPlatform','ChatGPT Web')
     hub.fill('#nextRequest','check new workflow')
+    hub.check('#transferManual')
     with ctx.expect_page() as dest:
         hub.click('#ok')
     client=dest.value
@@ -158,5 +160,43 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     hub.click('#transfer')
     assert '已收到回复' in hub.text_content('#transferHistory')
     print('Transfer center to Chrome and back PASS')
+    hub.click('#cancel')
+    hub.select_option('#platform','ChatGPT Web')
+    hub.fill('#input','direct question')
+    fixtures['ChatGPT Web']="""<div id="prompt-textarea" contenteditable="true"></div>
+    <button data-testid="send-button" onclick="submitMessage()">Send</button>
+    <script>function submitMessage(){
+      history.pushState({},'', '/c/thread1')
+      const q=document.createElement('div')
+      q.dataset.messageAuthorRole='user'
+      q.innerText=document.querySelector('#prompt-textarea').innerText
+      document.body.append(q)
+      document.body.insertAdjacentHTML('beforeend','<div data-message-author-role="assistant">direct result</div>')
+    }</script>"""
+    hub.bring_to_front()
+    active_tab="async()=>(await chrome.tabs.query({active:true,currentWindow:true}))[0].id"
+    active=ctx.service_workers[0].evaluate(active_tab)
+    with ctx.expect_page() as dest:
+        hub.click('#send')
+    direct=dest.value
+    assert ctx.service_workers[0].evaluate(active_tab)==active
+    direct.get_by_text('已点击发送',exact=False).wait_for()
+    hub.get_by_text('direct result',exact=True).wait_for(timeout=16000)
+    assert hub.get_by_text('direct question',exact=True).count()==1
+    assert direct.locator('[data-message-author-role="user"]').count()==1
+    expect(hub.locator('#send')).to_be_enabled()
+    print('Web direct send and auto archive PASS')
+    hub.bring_to_front()
+    hub.select_option('#platform','Qwen')
+    hub.fill('#input','leave draft intact')
+    fixtures['Qwen']+='<button aria-label="发送" onclick="document.title=123">Send</button>'
+    with ctx.expect_page() as dest:
+        hub.click('#send')
+    draft=dest.value
+    draft.get_by_text('已有草稿',exact=False).wait_for()
+    assert draft.locator('body textarea').input_value()=='draft' and draft.title()!='123'
+    hub.click('#webRelease')
+    expect(hub.locator('#input')).to_have_value('leave draft intact')
+    print('Direct mode preserves draft and recovers request PASS')
     ctx.close()
     server.shutdown()

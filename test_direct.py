@@ -1,0 +1,88 @@
+"""End-to-end direct channel routing with fake local clients and no external accounts."""
+import json
+from pathlib import Path
+import tempfile
+import threading
+from types import SimpleNamespace
+from unittest.mock import patch
+import uuid
+from playwright.sync_api import sync_playwright,expect
+import app
+import desktop
+import workbuddy
+
+calls=[]
+sid=str(uuid.uuid4())
+
+def append(path,*items):
+    path.parent.mkdir(exist_ok=True,parents=True)
+    with path.open('a',encoding='utf8') as f:
+        for item in items:
+            f.write(json.dumps(item)+'\n')
+
+
+def codex(args,**kwargs):
+    assert '--json' in args and 'read-only' in args
+    assert Path(kwargs['cwd']).parent.name=='codex-projects'
+    assert not calls or args[-3:]==['resume',sid,'-']
+    prompt=kwargs['input'].decode()
+    calls.append(prompt)
+    answer='CLI reply '+str(len(calls))
+    Path(args[args.index('-o')+1]).write_text(answer,'utf8')
+    append(app.HOME/'sessions'/('rollout-'+sid+'.jsonl'),
+        dict(type='event_msg',payload=dict(type='user_message',message=prompt)),
+        dict(type='event_msg',payload=dict(type='agent_message',message=answer)))
+    return SimpleNamespace(returncode=0,stdout=json.dumps(dict(type='thread.started',thread_id=sid)).encode())
+
+
+sessions={}
+def fake_window(action,**data):
+    if action=='send':
+        client=data['client']
+        if client not in sessions:
+            assert not data['session'] and not data['background']
+            assert Path(data['folder']).is_dir()
+            sessions[client]=str(uuid.uuid4())
+        else:
+            assert data['session']==sessions[client] and data['background']
+        log=desktop.ROOTS[client]/'local'/(sessions[client]+'.jsonl')
+        append(log,dict(type='ai-title',aiTitle='new '+client),
+            dict(type='message',role='user',providerData=dict(startsNewUserRequest=True),
+                 content=[dict(type='input_text',text='<user_query>'+data['prompt']+'</user_query>')]),
+            dict(type='message',role='assistant',status='completed',
+                 content=[dict(type='output_text',text='reply '+client)]))
+    return dict(detail='ok')
+
+
+with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
+    app.DATA=Path(temp)/'data'
+    app.HOME=Path(temp)/'home'
+    for client in desktop.ROOTS:
+        desktop.ROOTS[client]=Path(temp)/client
+    browser=pw.chromium.launch(channel='chrome')
+    page=browser.new_page()
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.on('dialog',lambda d:d.accept())
+    server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    with patch.object(app.subprocess,'run',codex),patch.object(app.shutil,'which',return_value='codex.cmd'),patch.object(desktop,'discover',return_value={}),patch.object(workbuddy,'control',fake_window):
+        page.goto(f'http://127.0.0.1:{server.server_port}/')
+        page.wait_for_selector('#startContext')
+        for i,name in enumerate(['ChatGPT','Codex CLI','WorkBuddy AI','WorkBuddy','WorkBuddy AI']):
+            page.select_option('#platform',name)
+            page.fill('#input','Question'+str(i))
+            page.click('#send')
+            expect(page.locator('article')).to_have_count(2*i+2,timeout=15000)
+            expect(page.locator('article').last).to_contain_text('CLI reply' if i<2 else 'reply '+name)
+            if i==1:
+                page.evaluate('pullCodex(t,Object.values(t.codex)[0])')
+                expect(page.locator('article')).to_have_count(4)
+        assert len(calls)==2 and 'Question0' not in calls[1]
+        assert sessions['WorkBuddy AI']!=sessions['WorkBuddy']
+        assert page.evaluate('localSources(t).length')==3
+        expect(page.locator('article')).to_have_count(10)
+        assert not errors,errors
+    browser.close()
+    server.shutdown()
+    print('Direct desktop routing PASS')

@@ -7,7 +7,7 @@ if(location.origin==='http://127.0.0.1:8765' && location.pathname==='/'){
   catch{emit('opened',{id:job.id,error:'请刷新页面重新连接扩展'})}
  })
  chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if(!['return','archive'].includes(msg.action))return
+  if(!['return','archive','verifyDelivery','deliveryIssue'].includes(msg.action))return
   const key='hub:saved:'+(msg.request||msg.id)
   const done=e=>{clearTimeout(timer);reply(JSON.parse(e.detail))}
   const timer=setTimeout(()=>{document.removeEventListener(key,done);reply({error:'请打开原工作空间再重试'})},8000)

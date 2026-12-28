@@ -57,8 +57,9 @@ function render(){
  area.scrollTop=area.scrollHeight;update()
 }
 function update(){
+ input.placeholder='输入下一步任务，或直接交接已有记录…'
  const direct=/API|CLI/.test(t.platform)
- $('#send').textContent=busy?'等待回复…':direct?'发送 ↑':'预览交接 ↗'
+ $('#send').textContent=busy?'等待回复…':'发送'
  $('#send').disabled=busy
  $('#hint').textContent=direct?'将发送完整任务与项目资料 · Ctrl + Enter':canFill()?'扩展已连接 · 可自动填入网页':'复制后在目标平台粘贴 · Ctrl + Enter'
  $('#count').textContent=t.messages.length+' 条消息 · '+p.files.length+' 个文件'
@@ -70,6 +71,8 @@ function update(){
  collabBadge()
  evidenceBar()
  toolChips()
+ renderBuddy()
+ renderChannel()
 }
 $('nav').onclick=e=>{
  const d=e.target.dataset
@@ -148,11 +151,23 @@ $('#record').onclick=()=>{
  t.messages.push({role:'assistant',source:$('#source').value,text});t.pending='';render();return save()
  })
 }
-$('#send').onclick=async()=>{
+$('#send').onclick=()=>sendCurrent(false)
+$('#buddyManual').onclick=()=>sendCurrent(true)
+$('#channelManual').onclick=()=>sendCurrent(true)
+async function sendCurrent(manual){
  const q=input.value.trim(),name=t.platform,who=provider(),target=t
  if(!q&&!t.messages.length&&!t.notes&&!p.memory&&!t.refs?.length&&!t.assists?.length)return toast('请先输入任务或导入记录')
  const plan=planContext(p,t,q,t.policy)
  const {prompt,messages}=plan
+ if(!manual&&isWeb(name)){
+  if(!canFill()||!directExtension)return $('#extension').click()
+  return deliverWeb(target,name,q,plan)
+ }
+ if(!manual&&isCodexChat(name))return sendCodexChat(target,q,plan)
+ if(buddy(name)&&!manual){
+  if(plan.over)return $('#budget').click()
+  return sendBuddy(target,q,plan)
+ }
  if(plan.over&&!(canFill()&&t.web?.[name]?.active&&t.web[name].url)&&!(buddy(name)&&localSources(t).some(s=>s.client===name&&s.active&&s.through))){
   $('#budget').click()
   return
@@ -221,11 +236,13 @@ async function init(){
  state=data.state||{projects:[project('可见光 + 红外融合','评估 WFUSE 实现的创新性')],i:0,j:0,models:{}}
  p=state.projects[state.i];t=p.tasks[state.j];render()
 }
-let linked=false
+let linked=false,directExtension=false
 const canFill=()=>linked&&['ChatGPT Web','Qwen','Gemini'].includes(t.platform)
 const emit=(type,data)=>document.dispatchEvent(new CustomEvent('hub:'+type,{detail:JSON.stringify(data)}))
 document.addEventListener('hub:ready',e=>{
- if(JSON.parse(e.detail)!=='0.3.1'){
+ const version=JSON.parse(e.detail)
+ directExtension=version==='0.5.0'
+ if(!directExtension&&!['0.3.1','0.4.0'].includes(version)){
   $('#extension').textContent='◇　请重新加载扩展'
   return
  }
@@ -268,7 +285,7 @@ document.addEventListener('hub:return',async e=>{
   ack({ok:true});toast('回答已保存到「'+task.name+'」')
  }catch{ack({error:'保存未成功，请保留回答并刷新原窗口后重试'})}
 })
-$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web → 预览交接 → 勾选关联并自动归档 → 打开并填入。核对发送后，使用「同步管理」恢复原会话。未勾选时可手动提取回答。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
+$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web。新版扩展 0.5.0 默认在后台标签页发送，并把回答自动带回原任务。请确认当前 Chrome 登录账号并保留两个页面。如需预览，请点「手动交接」。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
 $('#extension').addEventListener('click',async()=>{
  const folder=$('#folder')
  folder.readOnly=true;$('#ok').disabled=true

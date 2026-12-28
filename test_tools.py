@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(page.locator('#toolsBody .toolCard')).to_have_count(2)
     click('#ok')
     page.fill('#input','review')
-    click('#send')
+    click('#channelManual')
     prompt=page.input_value('#preview')
     assert 'Use evidence' in prompt and 'characters' in prompt
     click('#cancel')

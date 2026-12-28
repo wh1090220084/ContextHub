@@ -99,6 +99,8 @@ with tempfile.TemporaryDirectory() as temp:
         file.value.save_as(bundle)
         assert "下一步检索" not in bundle.read_text("utf8")
         page.select_option("#targetPlatform","WorkBuddy")
+        assert page.inner_text("#ok")=="发送"
+        page.check("#transferManual")
         page.uncheck("#transferLaunch")
         click("#ok")
         page.wait_for_selector("#transferTitle",state="hidden")

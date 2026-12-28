@@ -21,6 +21,10 @@ async function start(){
  <article hidden><textarea rows="8" placeholder="检查提取内容，或粘贴回答"></textarea><button id="save">保存到原任务</button></article></section></div>`
  const $=q=>box.querySelector(q)
  const say=s=>$('p').textContent=s
+ const issue=problem=>{
+  say(problem)
+  if(job.direct)send({action:'issue',problem}).catch(()=>{})
+ }
  $('span').textContent=job.name
  $('#mini').onclick=()=>{$('section').hidden=!$('section').hidden;$('#mini').textContent=$('section').hidden?'+':'−'}
  const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'
@@ -30,7 +34,7 @@ async function start(){
   if(!job.prompt||location.pathname!==(job.url?new URL(job.url).pathname:path))return false
   const el=[...document.querySelectorAll(editors)].find(e=>visible(e)&&!e.disabled&&!e.readOnly&&(e.isContentEditable||e instanceof HTMLTextAreaElement))
   if(!el)return false
-  if(read(el).trim()){say('已有草稿，未覆盖。请清空后重试填入。');return true}
+  if(read(el).trim()){issue('已有草稿，未覆盖。请清空后重试填入。');job.direct=false;return true}
   el.focus()
   if(el instanceof HTMLTextAreaElement){
    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,job.prompt)
@@ -40,10 +44,35 @@ async function start(){
    selection.selectAllChildren(el)
    document.execCommand('insertText',false,job.prompt)
   }
-  setTimeout(()=>{
-   if(!el.isConnected||clean(read(el))!==clean(job.prompt)){say('未能验证完整内容，请核对输入框，必要时改用复制交接。');return}
+  const direct=job.direct
+  job.direct=false
+  setTimeout(async()=>{
+   if(!el.isConnected||clean(read(el))!==clean(job.prompt)){
+    say('未能验证完整内容，请核对输入框，必要时改用复制交接。')
+    if(direct)send({action:'issue',problem:'无法核对网页输入，请检查目标标签页'}).catch(()=>{})
+    return
+   }
+   const prompt=job.prompt
    job.prompt=null;$('#fill').hidden=true
-   send({action:'filled',echo:job.echo})
+   const stored=await send({action:'filled',echo:job.echo,direct}).catch(()=>null)
+   if(direct){
+    const selector={
+     'ChatGPT Web':'button[data-testid="send-button"]',
+     Gemini:'button.send-button,button[aria-label="Send message"],button[aria-label="发送消息"]',
+     Qwen:'button[data-testid="send-button"],button[aria-label="Send"],button[aria-label="发送"],button.send-button'
+    }[job.name]
+    const buttons=[...document.querySelectorAll(selector)].filter(b=>visible(b)&&!b.disabled&&b.getAttribute('aria-disabled')!=='true')
+    // Chromium contenteditable may render a blank paragraph as two line breaks.
+    const normalize=s=>s.replaceAll('\r\n','\n').replaceAll('\u00a0',' ').replace(/\n{2,}/g,'\n\n').trim()
+    if(stored?.ok&&buttons.length===1&&el.isConnected&&visible(el)&&normalize(read(el))===normalize(prompt)&&location.pathname===(job.url?new URL(job.url).pathname:path)){
+     buttons[0].click()
+     say('已点击发送，等待识别本轮消息并归档。')
+    }else{
+     say('无法确认唯一发送按钮或输入内容，请检查后手动发送。')
+     send({action:'issue',problem:'网页发送未确认，请检查目标标签页'}).catch(()=>{})
+    }
+    return
+   }
    say(job.sync?'已填入，请检查并发送。当前会话将自动归档。':'已填入，请检查并发送。回答完成后点「提取回答」，也可先选中部分文字。')
   },350)
   return true
@@ -100,6 +129,6 @@ async function start(){
   if(fill())return
   await new Promise(resolve=>setTimeout(resolve,500))
  }
- say('未找到新对话输入框，请登录后重试，或使用复制交接。')
+ issue('未找到新对话输入框，请登录后重试，或使用复制交接。')
 }
 start().catch(()=>{})

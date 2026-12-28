@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     page.wait_for_selector('dialog',state='hidden')
     page.fill('#input','WFUSE')
     page.wait_for_selector('#suggestion button')
-    click('#send')
+    click('#channelManual')
     prompt=page.input_value('#preview')
     assert '[K1]' in prompt and 'PSNR=34.2' in prompt and 'Experiments · 行 2' in prompt
     click('#cancel')
@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     click('.citation')
     assert '34.2' in page.inner_text('#fields')
     click('#close')
-    click('#send')
+    click('#channelManual')
     assert 'PSNR=34.2' not in page.input_value('#preview')
     click('#cancel')
     click('#add')

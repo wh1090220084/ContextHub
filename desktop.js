@@ -8,6 +8,17 @@ const nativeHash=text=>digest(text.replace(/\r\n/g,'\n').trim())
 async function desktopMessages(target,source,rows){
  const output=[]
  for(const m of rows){
+  if(clientOf(source)===(target.wbEcho?.client||'WorkBuddy')&&target.wbEcho?.expires>Date.now()){
+   const echo=target.wbEcho
+   if(m.role==='user'&&!echo.source&&await nativeHash(m.text)===echo.hash){
+    echo.source=source.id
+    continue
+   }
+   if(echo.source===source.id){
+    delete target.wbEcho
+    if(m.role==='assistant'&&target.messages.some(a=>a.wbReply===echo.message&&a.text===m.text))continue
+   }
+  }
   if(m.role==='user'){
    const ticket=target.outgoing?.[clientOf(source)]
    if(ticket&&(!ticket.id||ticket.id===source.id)&&ticket.expires>Date.now()&&await nativeHash(m.text)===ticket.hash){
@@ -20,6 +31,11 @@ async function desktopMessages(target,source,rows){
    }
   }
   if(m.role==='assistant'&&source.received){
+   if(target.codexEcho?.id===source.id&&target.codexEcho.expires>Date.now()&&target.codexEcho.text.trim()===m.text.trim()){
+    delete target.codexEcho
+    source.received=false
+    continue
+   }
    const transfer=target.transfers?.find(x=>x.id===source.transferId)
    if(transfer)transfer.status='已收到回复'
    delete source.transferId
@@ -83,9 +99,9 @@ function renderClients(){
  const sources=$('#connections')
  sources.replaceChildren()
  const linkedClients=entries.filter(s=>clientOf(s)===defaultClient()&&s.active)
- $('#railInfo').textContent=buddy(name)?(linkedClients.length?'请粘贴到关联会话，回答将自动同步。':'复制到客户端后，在下方关联对应会话。'):
- name==='Codex CLI'?'输入框默认新建只读会话。可从下方选择已有会话续聊。':
- name.endsWith(' API')?'通过 API 发送，使用服务商额度。':name==='ChatGPT'?'复制后在桌面端粘贴发送。':canFill()?'网页扩展已连接':'可使用剪贴板交接'
+ $('#railInfo').textContent=buddy(name)?'通过本机 '+name+' 发送，回答从本地会话记录读取。':
+ isCodexChat(name)?'通过本机 Codex CLI 只读执行，优先续聊已关联的 Codex 会话。':
+ name.endsWith(' API')?'通过 API 发送，使用服务商额度。':directExtension?'网页后台发送 · 自动归档':'请连接新版 Chrome 扩展'
  $('#openClient').hidden=!(buddy(name)||name==='ChatGPT')
  for(const source of entries){
   const card=document.createElement('div')
@@ -97,7 +113,8 @@ function renderClients(){
   label.title=source.name
   card.append(btn,label)
   if(clientOf(source)==='Codex'&&source.active)card.append(actionButton('续聊此会话 ↗',()=>resumeCodex(source)))
-  if(buddy(clientOf(source)))card.append(actionButton('切换到此平台',()=>{
+  if(buddy(clientOf(source))&&source.active)card.append(actionButton('续聊 '+clientOf(source)+' ↗',()=>chooseBuddy(source)))
+  else if(buddy(clientOf(source)))card.append(actionButton('切换到此平台',()=>{
    platform.value=clientOf(source);platform.onchange()
   }))
   sources.append(card)

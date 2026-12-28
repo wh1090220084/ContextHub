@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     assert 'internal' not in page.inner_text('section')
     page.select_option('#platform','WorkBuddy')
     page.fill('#input','question')
-    click('#send')
+    click('#buddyManual')
     content=page.input_value('#preview')
     page.uncheck('#launch')
     done()
@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.evaluate("pollCodex()")
     page.get_by_text('AI completed',exact=True).wait_for()
     expect(page.locator('article')).to_have_count(6)
-    click('#send')
+    click('#buddyManual')
     expect(page.locator('#fields p').first).to_contain_text('仅补充新增记录')
     delta=page.input_value('#preview')
     assert 'AI completed' in delta and 'buddy completed' not in delta and 'welcome' not in delta

@@ -1,11 +1,13 @@
 import json, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, urllib.request, urllib.error, webbrowser
 import hashlib
+import uuid
 import project_index
 import desktop
 import knowledge
 import hub_tools
 import agents
 import workspace
+import buddy_inbox
 import zlib
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -92,6 +94,15 @@ def generate(d):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)/"answer.txt"
             args=["node",str(js),"exec","--skip-git-repo-check","--sandbox","read-only","-o",str(out)]
+            cwd=tmp
+            if d.get("bind"):
+                root=DATA.resolve()
+                folder=root/"codex-projects"/str(uuid.UUID(d["project"]))
+                if not folder.resolve().is_relative_to(root):
+                    raise ValueError("工作目录无效")
+                folder.mkdir(parents=True,exist_ok=True)
+                cwd=str(folder)
+                args.append("--json")
             if d.get("resume"):
                 sid=d["resume"]
                 if not desktop.UUID.fullmatch(sid[-36:]) or not any(
@@ -99,8 +110,21 @@ def generate(d):
                     raise ValueError("未找到对应的 Codex 会话")
                 args.extend(["resume",sid[-36:]])
             proc = subprocess.run([*args,"-"],
-                cwd=tmp,input=prompt.encode(),capture_output=True,timeout=300)
+                cwd=cwd,input=prompt.encode(),capture_output=True,timeout=300,
+                creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
             if proc.returncode or not out.exists(): raise ValueError("Codex 调用失败，请检查 CLI 登录、网络与安装路径")
+            if d.get("bind"):
+                text=out.read_text("utf8")
+                thread=next((r.get("thread_id") for r in map(desktop.record,proc.stdout.splitlines())
+                             if r.get("type")=="thread.started"),None)
+                if d.get("resume"):
+                    if thread and thread!=sid[-36:]:
+                        raise ValueError("Codex 返回了其他会话，已暂停归档")
+                    return dict(text=text)
+                row=next((r for r in sessions() if thread and r["session"]==thread),None)
+                if row:
+                    row.update(active=True,cursor=sessions(row["id"],tail=True)["cursor"])
+                return dict(text=text,source=row)
             return out.read_text("utf8")
     base = ENDPOINTS[d["provider"]]
     body = dict(model=d["model"],messages=d["messages"])
@@ -125,6 +149,7 @@ def route(path,d):
         return dispatch(path,d)
 
 def dispatch(path,d):
+    if path=="/channels": return desktop.discover(APPS)
     if path=="/extension-path": return str(ROOT/"extension")
     if path=="/backups": return workspace.handle(DATA,d)
     if path=="/vault": return workspace.vault(d,ENDPOINTS)
@@ -197,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/agents.css": kind="text/css"
         if self.path=="/transfer.js": kind="text/javascript"
         if self.path=="/transfer.css": kind="text/css"
+        if self.path=="/workbuddy.js": kind="text/javascript"
+        if self.path=="/channels.js": kind="text/javascript"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
     def do_POST(self):
@@ -204,7 +231,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size=int(self.headers["Content-Length"])
             if size>32000000: raise ValueError("工作区超出 32 MB 限制")
-            res=route(self.path,json.loads(self.rfile.read(size)))
+            data=json.loads(self.rfile.read(size))
+            res=buddy_inbox.handle(db,data,self.server.server_port) if self.path=="/workbuddy" else route(self.path,data)
             self.reply(json.dumps(res).encode())
         except Exception as e:
             self.reply(json.dumps({"error":str(e) if isinstance(e,ValueError) else "操作失败，请检查网络、本地文件或客户端配置"}).encode(),code=400)

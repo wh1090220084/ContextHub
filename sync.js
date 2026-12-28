@@ -9,6 +9,7 @@ function syncBadge(){
  if(t.web?.[t.platform]?.url)$('#hint').textContent='已关联原生会话 · 同步管理可重开'
 }
 async function pullCodex(target,source){
+ if(buddy(source.client)&&target.wbRequest?.session===source.session&&source.client===(target.wbRequest?.client||'WorkBuddy'))return
  if(running.has(source)||failed)return
  running.add(source)
  try{
@@ -140,10 +141,21 @@ $('#sync').onclick=()=>{
     })
     if(!web&&source.active)action('立即同步',()=>pullCodex(t,source))
     if(!web&&source.client?.startsWith('WorkBuddy'))action('打开客户端',()=>api('launch',{name:source.client}))
+    if(!web&&buddy(source.client)&&source.active)action('在原会话续聊',async()=>{dialog.close();await chooseBuddy(source)})
     if(!web&&(!source.client||source.client==='Codex')&&source.active)action('在原会话续聊',()=>resumeCodex(source))
+    if(!web&&clientOf(source)==='Codex'&&source.active)action('设为发送目标',async()=>{
+     t.codexDestination=source.id
+     if(!isCodexChat(t.platform))t.platform='Codex CLI'
+     dialog.close();render();await save()
+    })
     action('解除关联',async()=>{
      if(!confirm('解除此来源？本地历史将保留。'))return
      delete t[kind][key];problems.delete(source)
+     if(t.codexDestination===key)delete t.codexDestination
+     if(buddy(source.client)){
+      if(t[buddyChoice(source.client)]===key)delete t[buddyChoice(source.client)]
+      if(t[buddyKey(source.client)]===source.session)delete t[buddyKey(source.client)]
+     }
      if(t.pending===key)t.pending=''
      await save();update()
     })
@@ -207,6 +219,11 @@ document.addEventListener('hub:archive',async e=>{
  if(allTasks().some(a=>a!==target&&a.web?.[name]?.url===url))return reply({error:'此会话已关联其他任务',stop:true})
  for(const item of events){
   if(item.echo){
+   if(source.delivery){
+    if(source.delivery.question)target.messages.push({role:'user',source:name,text:source.delivery.question,origin:url})
+    source.delivery.confirmed=true
+    delete source.delivery.problem
+   }
    source.through=source.prepared
    source.context=source.preparedContext
    continue
@@ -214,7 +231,14 @@ document.addEventListener('hub:archive',async e=>{
   target.messages.push({role:item.role==='user'?'user':'assistant',source:name,text:item.text,origin:url})
  }
  source.anchor=anchor;source.url=url;source.updated=Date.now()
- if(target.pending===name&&events.some(m=>m.role==='assistant'))target.pending=''
+ if(events.some(m=>m.role==='assistant')){
+  if(target.pending===name)target.pending=''
+  if(source.delivery?.confirmed&&events.slice(events.findIndex(m=>m.echo)+1).some(m=>m.role==='assistant')){
+   const transfer=target.transfers?.find(x=>x.id===source.delivery.transfer)
+   if(transfer)transfer.status='已收到回复'
+   delete source.delivery
+  }
+ }
  try{
   await save()
   if(t===target)render()
@@ -222,4 +246,4 @@ document.addEventListener('hub:archive',async e=>{
  }catch{reply({error:'保存失败，请保留原会话'})}
 })
 emit('ping')
-init().then(()=>{pollCodex();setInterval(pollCodex,15000)})
+init().then(()=>{pollCodex();setInterval(pollCodex,15000);resumeBuddy();discoverChannels();setInterval(discoverChannels,60000)})
