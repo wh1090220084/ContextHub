@@ -13,7 +13,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / "data"
+from hub_runtime import DATA, FROZEN, PORTABLE
 HOME = Path.home() / ".codex"
 TOKEN = secrets.token_urlsafe()
 APPS = {"ChatGPT":"OpenAI.Codex_2p2nqsd0c76g0!App","WorkBuddy":"WorkBuddy.WorkBuddy","WorkBuddy AI":"WorkBuddy.WorkBuddyAI"}
@@ -200,6 +200,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self,body,kind="application/json",code=200):
         self.send_response(code)
+        if FROZEN:
+            self.send_header("X-ContextHub-Mode","portable" if PORTABLE else "installed")
         self.send_header("Content-Type",kind+"; charset=utf-8")
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Frame-Options","DENY")

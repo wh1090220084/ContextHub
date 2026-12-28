@@ -13,6 +13,8 @@ from contextlib import closing
 from pathlib import Path
 
 import app
+from hub_runtime import FROZEN, PORTABLE
+from migration import import_databases
 
 VERSION="1.0.0"
 PORT=int(os.environ.get("HUB_PORT","8765"))
@@ -74,11 +76,16 @@ def version_message(tag):
 def main():
     from PyQt5.QtCore import QObject, QTimer, pyqtSignal
     from PyQt5.QtGui import QColor,QIcon,QPainter,QPixmap
-    from PyQt5.QtWidgets import QApplication,QMenu,QMessageBox,QSystemTrayIcon
+    from PyQt5.QtWidgets import QApplication,QMenu,QMessageBox,QSystemTrayIcon,QFileDialog
 
     qt=QApplication(sys.argv)
+    if FROZEN and not PORTABLE:
+        import win32event
+        mutex=win32event.CreateMutex(None,False,r"Local\ContextHubInstalled")
     qt.setQuitOnLastWindowClosed(False)
-    if not QSystemTrayIcon.isSystemTrayAvailable():
+    if FROZEN:
+        qt.setWindowIcon(QIcon(str(app.ROOT/"ContextHub.ico")))
+    if not QSystemTrayIcon.isSystemTrayAvailable() and "--smoke-test" not in sys.argv:
         QMessageBox.warning(None,"ContextHub","系统托盘不可用，请使用 start.bat 启动。")
         return 1
     try:
@@ -88,16 +95,38 @@ def main():
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(URL,timeout=2) as r:
                 if r.geturl()!=URL or b"ContextHub" not in r.read(16000):
                     raise ValueError()
-            window()
+                if FROZEN and r.headers.get("X-ContextHub-Mode")!=("portable" if PORTABLE else "installed"):
+                    if "--no-open" not in sys.argv:
+                        QMessageBox.warning(None,"ContextHub","请先从系统托盘退出其他版本的 ContextHub，再启动当前版本。")
+                    return 1
+            if "--no-open" not in sys.argv:
+                window()
             return 0
         except Exception:
             QMessageBox.warning(None,"ContextHub","本机端口被占用，请确认服务状态。")
             return 1
     try:
+        if FROZEN and not app.DATA.exists() and "--no-open" not in sys.argv:
+            choice=QMessageBox.question(None,"ContextHub · 首次使用",
+                "从旧版本导入项目和聊天数据库吗？请先停止旧服务，只选择自己信任的 data 文件夹。原文件会保留。选择否将创建空工作空间。",
+                QMessageBox.Yes|QMessageBox.No|QMessageBox.Cancel,QMessageBox.No)
+            if choice==QMessageBox.Cancel:
+                server.server_close()
+                return 0
+            if choice==QMessageBox.Yes:
+                source=QFileDialog.getExistingDirectory(None,"选择旧版本的 data 文件夹")
+                if not source:
+                    server.server_close()
+                    return 0
+                import_databases(source,app.DATA)
+        if FROZEN and "--no-open" in sys.argv and not app.DATA.exists() and "--smoke-test" not in sys.argv:
+            server.server_close()
+            return 0
+        app.DATA.mkdir(parents=True,exist_ok=True)
         app.workspace.recover(app.DATA)
     except Exception:
         server.server_close()
-        QMessageBox.critical(None,"ContextHub","无法完成中断的恢复。请保留 data 目录并检查备份。")
+        QMessageBox.critical(None,"ContextHub","数据目录无法写入或导入、恢复失败。请检查权限和原数据库。")
         return 1
     threading.Thread(target=server.serve_forever,daemon=True).start()
     pix=QPixmap(64,64)
@@ -110,11 +139,13 @@ def main():
     painter.setFont(font)
     painter.drawText(15,47,"C")
     painter.end()
-    tray=QSystemTrayIcon(QIcon(pix),qt)
+    tray=QSystemTrayIcon(qt.windowIcon() if FROZEN else QIcon(pix),qt)
     tray.setToolTip("ContextHub "+VERSION)
     menu=QMenu()
     menu.addAction("打开 ContextHub",window)
     menu.addAction("浏览器中打开",lambda:webbrowser.open(URL))
+    menu.addAction("打开数据目录",lambda:os.startfile(app.DATA))
+    menu.addAction("打开 Chrome 扩展目录",lambda:os.startfile(app.ROOT/"extension"))
     menu.addSeparator()
     class Signals(QObject):
         result=pyqtSignal(str)
@@ -123,6 +154,12 @@ def main():
     def report(text):
         check.setEnabled(True)
         tray.showMessage("ContextHub",text)
+        if FROZEN and text.startswith("可用新版本 "):
+            tag=text.split()[1]
+            if QMessageBox.question(None,"ContextHub",text+"。下载更新包？请先备份数据并退出旧版本再升级。")==QMessageBox.Yes:
+                kind="Portable" if PORTABLE else "Setup"
+                suffix="zip" if PORTABLE else "exe"
+                webbrowser.open(f"{RELEASES}/download/{tag}/ContextHub-{kind}-v{tag.lstrip('v')}-x64.{suffix}")
     signals.result.connect(report)
     def latest():
         try:
@@ -151,7 +188,10 @@ def main():
     menu.addAction("退出并停止服务",quit_server)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda reason:window() if reason==QSystemTrayIcon.DoubleClick else None)
-    tray.show()
+    if "--smoke-test" in sys.argv:
+        QTimer.singleShot(12000,qt.quit)
+    else:
+        tray.show()
     previous=None
     def notify():
         nonlocal previous

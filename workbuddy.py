@@ -45,7 +45,8 @@ def control(action,**kwargs):
         raise Unsent("本机操控需要 Windows 和 WorkBuddy 桌面版")
     script=ROOT/"workbuddy_window.py"
     try:
-        proc=subprocess.run([sys.executable,str(script)],
+        from hub_runtime import worker
+        proc=subprocess.run(worker(script),
             input=json.dumps(dict(action=action,**kwargs)).encode(),capture_output=True,
             creationflags=subprocess.CREATE_NO_WINDOW,timeout=65)
     except subprocess.TimeoutExpired:

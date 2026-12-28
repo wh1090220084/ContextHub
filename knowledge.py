@@ -14,8 +14,9 @@ from pathlib import Path
 import project_index
 
 ROOT=Path(__file__).resolve().parent
-MODELS=ROOT/"data"/"bge"
-sys.path.append(str(ROOT/"data"/"kblib"))
+from hub_runtime import DATA
+MODELS=DATA/"bge"
+sys.path.append(str(DATA/"kblib"))
 LOCK=threading.RLock()
 MODEL=None
 READER=None

@@ -211,7 +211,10 @@ def command(config):
     if not isinstance(args,list) or len(args)>40 or not all(isinstance(s,str) and len(s)<=2048 for s in args):
         raise ValueError("参数应为 JSON 字符串数组，最多 40 项")
     path=path.resolve()
-    if path.suffix.lower()==".py":prefix=[sys.executable]
+    if path.suffix.lower()==".py":
+        python=shutil.which("python.exe") if getattr(sys,"frozen",False) else sys.executable
+        if not python:raise ValueError("外部 Python MCP 工具需要单独安装 Python")
+        prefix=[python]
     elif path.suffix.lower() in (".js",".mjs",".cjs"):
         node=shutil.which("node")
         if not node:raise ValueError("未找到 Node.js")
@@ -222,8 +225,9 @@ def command(config):
 
 
 def catalog(c,owner,data):
+    from hub_runtime import worker
     local=dict(id=BUILTIN,name="ContextHub · 本地",tools=TOOLS,
-               argv=[sys.executable,str(HERE),"--stdio",str(data.resolve()),owner])
+               argv=worker(HERE)+["--stdio",str(data.resolve()),owner])
     servers=[local]
     for row in c.execute("SELECT * FROM servers WHERE owner=?",(owner,)):
         servers.append(dict(id=row["id"],name=row["name"],argv=json.loads(row["argv"]),tools=json.loads(row["tools"])))

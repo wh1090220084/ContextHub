@@ -446,7 +446,7 @@ def run(action,**kwargs):
         return dict(detail="已操作 WorkBuddy，本机等待回复")
 
 
-if __name__=="__main__":
+def main():
     import sys
     USER.SetProcessDPIAware()
     pythoncom.OleInitialize()
@@ -457,3 +457,6 @@ if __name__=="__main__":
     except Exception:
         result=dict(ok=False,attempted=True,detail="WorkBuddy 窗口未确认操作结果，请检查本机状态")
     print(json.dumps(result))
+
+if __name__=="__main__":
+    main()

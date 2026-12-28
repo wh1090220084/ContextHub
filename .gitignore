@@ -2,3 +2,7 @@ data/
 .testlib/
 __pycache__/
 *.log
+.buildenv/
+build/
+dist/
+release/
