@@ -151,52 +151,87 @@ def deliver(d,db):
         raise
 
 
-def poll(req):
+def poll(req,*,handoff=False):
     client=client_of(req)
     kind,rid,started,session,offset,expected=req["message"].split(":")
     if kind!="desktop" or rid!=req["id"] or req["identity"]!=identity(client):
         raise ValueError("回执与当前本机任务不符")
     found=[]
-    for _,file,stat in desktop.files(client):
+    for key,file,stat in desktop.files(client):
         if session!="-" and file.stem!=session:
             continue
         if stat.st_mtime_ns<int(started)-2_000_000_000:
             continue
-        if session=="-" and stat.st_ctime_ns<int(started)-2_000_000_000:
+        if not handoff and session=="-" and stat.st_ctime_ns<int(started)-2_000_000_000:
             continue
         try:
             with file.open("rb") as stream:
                 stream.seek(int(offset))
                 matched=False
                 replies=[]
+                request_id=terminal=None
+                end=user_end=None
                 for line in stream:
                     row=desktop.record(line)
+                    if matched and request_id and row.get("type")=="acp-terminal-state" and row.get("requestId")==request_id:
+                        terminal=row.get("stopReason")
+                        end=stream.tell()
+                        break
                     item=desktop.message(row,client)
                     if not item:
                         continue
                     if item["role"]=="user":
                         if matched:
-                            if not replies:
+                            if not replies or request_id:
                                 return dict(status="conflict")
                             break
+                        if handoff:
+                            timestamp=row.get("timestamp",stat.st_ctime*1000)
+                            if not isinstance(timestamp,(int,float)) or timestamp<int(started)//1000000-2000:
+                                continue
                         matched=digest(item["text"])==expected
+                        if matched and client=="WorkBuddy AI":
+                            request_id=(row.get("providerData") or {}).get("conversationRequestId")
+                            user_end=stream.tell()
                     elif matched:
+                        if request_id and (row.get("providerData") or {}).get("conversationRequestId")!=request_id:
+                            continue
                         replies.append(item["text"])
+                        end=stream.tell()
                 if matched:
-                    found.append((file.stem,replies,stat.st_mtime))
+                    cursor=None
+                    if request_id and not terminal:
+                        end=user_end
+                    if end:
+                        stream.seek(max(0,end-512))
+                        cursor=dict(offset=end,anchor=hashlib.sha256(stream.read(min(512,end))).hexdigest())
+                    found.append((key,file.stem,replies,stat.st_mtime,request_id,terminal,cursor))
         except OSError:
             continue
     if len(found)>1:
         return dict(status="conflict")
     if found:
-        sid,texts,modified=found[0]
-        if texts and time.time()-modified>=2:
-            return dict(status="reply",text="\n\n".join(texts),session=sid)
+        key,sid,texts,modified,request_id,terminal,cursor=found[0]
+        if request_id and not terminal:
+            return dict(status="waiting",session=sid,sourceId=key,cursor=cursor)
+        if terminal and (terminal!="end_turn" or not texts):
+            return dict(status="paused",reason="WorkBuddy AI 本轮中止或没有最终回答，未自动重发。")
+        if texts and (terminal or time.time()-modified>=2):
+            return dict(status="reply",text=texts[-1] if terminal else "\n\n".join(texts),
+                        session=sid,sourceId=key,cursor=cursor)
     return dict(status="waiting")
 
 
 def handle(d,port=None):
     client=client_of(d)
+    if d["action"]=="match" and client=="WorkBuddy AI":
+        # Only match a recent, exact manual handoff. Never send on page load.
+        expires=int(d["expires"])
+        if not time.time()*1000<expires<=time.time()*1000+86405000:
+            return dict(status="expired")
+        stamp=(expires-86400000)*1000000
+        return poll(dict(client=client,identity=identity(client),id="manual",
+                         message=f"desktop:manual:{stamp}:-:0:{d['hash']}"),handoff=True)
     if d["action"]=="open":
         session_title(d["session"],client)
         return control("open",session=d["session"],client=client)

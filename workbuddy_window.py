@@ -180,9 +180,14 @@ class Desktop:
             for s,x,y in items:
                 if s!="默" or not (85<y-point[1]<320 and abs(x-point[0])<320):
                     continue
-                crop=self.words((x-152,y-17,x-57,y+16))
-                if folder.name=="".join(t for t,_,_ in crop).replace(" ",""):
-                    return True
+                # AI has an extra permission icon between the folder and 默认权限.
+                regions=[(152,57)]
+                if self.product=="WorkBuddyAI":
+                    regions=[(222,96),(225,86),*regions]
+                for left,right in regions:
+                    crop=self.words((x-left,y-17,x-right,y+16))
+                    if folder.name=="".join(t for t,_,_ in crop).replace(" ",""):
+                        return True
             return False
         if selected(words):
             return
@@ -227,12 +232,13 @@ class Desktop:
             raise Unsent("未识别本机编辑菜单，未发送")
         self.click(anchor)
         left=anchor[0]-32
-        menu=self.words((left,0,left+85,235))
+        top=28 if self.scale()>1.25 else 0
+        menu=self.words((left,top,left+120,round(235*self.scale())))
         def find(text):
             for i,(word,x,y) in enumerate(menu[:-1]):
                 second,xx,yy=menu[i+1]
                 if (word+second).replace("貼","贴")==text and abs(y-yy)<40:
-                    return (left+(x+xx)//10,(y+yy)//10)
+                    return (left+(x+xx)//10,top+(y+yy)//10)
         control=find(action)
         if not control or not find("全选"):
             raise Unsent("无法验证 WorkBuddy 编辑菜单，未发送")
@@ -298,15 +304,31 @@ class Desktop:
                     except Exception:
                         pass
 
+    def scale(self):
+        return (USER.GetDpiForWindow(self.hwnd) or 96)/96
+
     def send_button(self):
         img=self.words(pixels=True)
+        scale=self.scale()
+        if scale!=1:
+            img=img.resize((round(img.width/scale),round(img.height/scale)))
         pix=img.load()
         def blue(x,y):
             r,g,b=pix[x,y]
             return r<35 and 93<g<145 and b>170
         matches=set()
-        for y in range(max(26,self.editor[1]-30),min(img.height-24,self.editor[1]+220)):
+        editor_y=round(self.editor[1]/scale)
+        for y in range(max(26,editor_y-30),min(img.height-29,editor_y+220)):
             for x in range(int(img.width*.60),img.width-26):
+                if self.product=="WorkBuddyAI" and y+34<img.height:
+                    # 32px dark circle with a white paper plane, in logical pixels.
+                    if (max(pix[x,y])<55 and min(pix[x,y-2])>200
+                        and all(max(pix[x+dx,y+dy])<55 for dx,dy in
+                                [(0,4),(-12,16),(12,16),(0,26),(0,29)])
+                        and all(min(pix[x+dx,y+dy])>200 for dx,dy in
+                                [(0,13),(0,16),(-2,17),(2,17),(-18,16),(18,16),(0,34)])):
+                        matches.add((x,y+16))
+                    continue
                 if not blue(x,y) or blue(x,y-1):
                     continue
                 if not blue(x,y+29) or not blue(x-12,y+15) or not blue(x+12,y+15):
@@ -321,7 +343,7 @@ class Desktop:
         xs,ys=zip(*matches)
         if max(xs)-min(xs)>9 or max(ys)-min(ys)>9:
             raise Unsent("发送按钮不唯一，未发送")
-        return (min(xs)+max(xs))//2,(min(ys)+max(ys))//2
+        return round((min(xs)+max(xs))*scale/2),round((min(ys)+max(ys))*scale/2)
 
     def submit(self):
         self.click(self.send_button())
@@ -329,7 +351,8 @@ class Desktop:
     def title_matches(self,title,words):
         def norm(s):
             return re.sub(r"\s+","",s).lower().replace("o","0").replace("十","+").replace("＋","+")
-        text="".join(s for s,x,y in words if x>285 and 45<y<80)
+        scale=self.scale()
+        text="".join(s for s,x,y in words if x>285*scale and 45*scale<y<80*scale)
         return bool(title) and norm(text).startswith(norm(title))
 
     def send(self,folder,prompt,session=None,title=""):

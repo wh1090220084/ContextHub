@@ -63,7 +63,7 @@ function update(){
  $('#send').disabled=busy
  $('#hint').textContent=direct?'将发送完整任务与项目资料 · Ctrl + Enter':canFill()?'扩展已连接 · 可自动填入网页':'复制后在目标平台粘贴 · Ctrl + Enter'
  $('#count').textContent=t.messages.length+' 条消息 · '+p.files.length+' 个文件'
- $('#pending').textContent=t.pending?'已准备交接至 '+t.pending+'，收到回答后可录入平台回复。':''
+ $('#pending').textContent=t.pending==='WorkBuddy AI'?'':t.pending?'已准备交接至 '+t.pending+'，收到回答后可录入平台回复。':''
  syncBadge()
  updateBudget()
  libraryBadge()

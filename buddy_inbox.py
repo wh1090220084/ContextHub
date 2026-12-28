@@ -24,7 +24,8 @@ def receipt(db,req,*,message=None,result=None,remove=False):
         if message:
             con.execute("INSERT OR IGNORE INTO buddy_inbox VALUES(?,?,?,NULL,?)",(*key,message,int(time.time())))
         if result:
-            con.execute("UPDATE buddy_inbox SET result=?"+where+" AND message=? AND result IS NULL",
+            con.execute("UPDATE buddy_inbox SET result=?"+where+
+                        " AND message=? AND (result IS NULL OR json_extract(result,'$.status')='waiting')",
                         (json.dumps(result),*key,req["message"]))
         row=con.execute("SELECT message,result FROM buddy_inbox"+where,key).fetchone()
         if row:
@@ -34,13 +35,18 @@ def receipt(db,req,*,message=None,result=None,remove=False):
 
 
 def collect(db,req,key,event):
-    deadline=time.monotonic()+600
+    deadline=time.monotonic()+(3600 if req["client"]=="WorkBuddy AI" else 600)
+    notified=False
     try:
         while not event.is_set() and time.monotonic()<deadline:
             try:
                 data=workbuddy.handle(dict(req,action="poll"))
             except ValueError as error:
                 data=dict(status="paused",reason=str(error))
+            if data["status"]=="waiting" and data.get("session") and not notified:
+                if not event.is_set():
+                    receipt(db,req,result=data)
+                notified=True
             if data["status"]!="waiting":
                 if not event.is_set():
                     receipt(db,req,result=data)

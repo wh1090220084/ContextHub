@@ -7,6 +7,55 @@ const buddyTicket=()=>allTasks().find(x=>x.wbRequest)
 const buddySources=(task,client=task.platform)=>localSources(task).filter(s=>s.client===client)
 const buddyKey=client=>client==='WorkBuddy AI'?'wbAiLocalSession':'wbLocalSession'
 const buddyChoice=client=>client==='WorkBuddy AI'?'wbAiDestination':'wbDestination'
+const aiClient='WorkBuddy AI'
+const matchingAI=new Set()
+async function bindAI(target,result,current){
+ const linked=buddySources(target,aiClient)
+ const existing=linked.find(s=>s.session===result.session&&s.id===result.sourceId)
+ const row=existing||(await api('sessions',{client:aiClient})).find(s=>s.session===result.session&&s.id===result.sourceId)
+ if(!current())return
+ if(!row||!result.cursor||existing&&!existing.active||
+    !existing&&buddySources(target,aiClient).length||
+    allTasks().some(a=>a!==target&&a.codex?.[row.id]))throw Error('会话关联冲突，已暂停归档，请检查同步管理')
+ target.codex??={}
+ const source=existing||{...row,active:true}
+ target.codex[row.id]=source
+ source.cursor=result.cursor
+ source.updated=Date.now()
+ target.wbAiDestination=row.id
+ delete target.wbAiLocalSession
+ delete target.wbEcho
+ return source
+}
+async function matchHandoff(target){
+ const ticket=target.outgoing?.[aiClient]
+ const current=()=>!failed&&allTasks().includes(target)&&target.pending===aiClient&&target.outgoing?.[aiClient]===ticket&&
+  !target.wbRequest&&!buddySources(target,aiClient).length&&!target.wbAiLocalSession
+ if(!ticket||ticket.id||!current()||matchingAI.has(target)||busy)return
+ if(ticket.expires<=Date.now()){
+  buddyErrors.set(target,'旧交接已过期，未自动重发')
+  if(target===t)renderBuddy()
+  return
+ }
+ matchingAI.add(target)
+ try{
+  const result=await buddyCall('match',{client:aiClient,hash:ticket.hash,expires:ticket.expires})
+  if(!current())return
+  if(result.status==='conflict'||result.status==='paused')throw Error(result.reason||'有多条匹配记录，已暂停自动关联')
+  if(result.status!=='reply')return
+  const source=await bindAI(target,result,current)
+  if(!source)return
+  target.messages.push({role:'assistant',source:aiClient,text:result.text,origin:source.id})
+  const transfer=target.transfers?.find(x=>x.id===ticket.transferId)
+  if(transfer)transfer.status='已收到回复'
+  delete target.outgoing[aiClient]
+  target.pending=''
+  buddyErrors.delete(target)
+  await save()
+  if(target===t)render()
+ }catch(e){buddyErrors.set(target,e.message);if(target===t)renderBuddy()}
+ finally{matchingAI.delete(target)}
+}
 function buddyTarget(task){
  const linked=buddySources(task),active=linked.filter(s=>s.active)
  const session=task[buddyKey(task.platform)],choice=task[buddyChoice(task.platform)]
@@ -23,6 +72,9 @@ async function chooseBuddy(source){
 }
 function renderBuddy(){
  const selected=buddy(t.platform)
+ const ai=t.platform===aiClient
+ $('#buddyManual').hidden=ai&&!buddyErrors.has(t)
+ $('#record').hidden=ai&&!buddyErrors.has(t)
  $('#buddyBar').hidden=!selected
  if(!selected)return
  const waiting=buddyTicket()
@@ -34,7 +86,8 @@ function renderBuddy(){
  const fresh=destination===null
  $('#buddyMode').hidden=fresh
  const ready=destination?'续聊 · '+destination.name:destination===undefined?'请在同步管理中选择已启用的原会话':'新项目 · 首次创建需要切换到客户端'
- $('#buddyState').textContent=problem||(waiting===t?(waiting.wbRequest.message?(waiting.wbRequest.client||'WorkBuddy')+' 正在处理 · 后台收取中':'正在确认送达'):waiting?'等待「'+waiting.name+'」的回复':ready)
+ const status=ai&&t.pending===aiClient&&!destination?'正在匹配旧交接 · 不会重发':ready
+ $('#buddyState').textContent=problem||(waiting===t?(waiting.wbRequest.message?(waiting.wbRequest.client||'WorkBuddy')+' 正在思考 · 自动收取中':'正在确认送达'):waiting?'等待「'+waiting.name+'」的回复':status)
  $('#buddyStop').hidden=waiting!==t
  $('#buddyRetry').hidden=waiting!==t||!problem
  $('#buddyManual').disabled=busy||!!waiting
@@ -59,7 +112,7 @@ async function sendBuddy(target,q,plan,transfer=null){
   const destination=buddyTarget(target)
   if(destination===undefined)throw Error('请从同步管理选择要续聊的 WorkBuddy 会话')
   const background=!!destination&&backgroundBuddy()
-  if(!destination&&!confirm('将在 '+client+' 前台创建新项目并发送当前上下文，期间会临时使用剪贴板。继续吗？'))return
+  if(!destination&&client!==aiClient&&!confirm('将在 '+client+' 前台创建新项目并发送当前上下文，期间会临时使用剪贴板。继续吗？'))return
   const {identity}=await buddyCall('check',{client,background,session:destination?.session})
   if(t!==target||target.platform!==client||input.value.trim()!==q||prior!==target.messages.length||
      (!transfer&&planContext(p,t,q,t.policy).prompt!==plan.prompt))throw Error('任务已变化，请重新发送')
@@ -80,6 +133,7 @@ async function sendBuddy(target,q,plan,transfer=null){
    throw Error(result.reason)
   }
   req.message=result.message
+  if(target.pending===client){target.pending='';delete target.outgoing?.[client]}
   if(transfer)transfer.status='本地已发送 · 等待回答'
   delete req.question
   if(target.wbEcho){target.wbEcho.message=req.message;target.wbEcho.hash=req.message.split(':').at(-1)}
@@ -104,7 +158,8 @@ async function pollBuddy(target,retry=false){
  if(!req)return
  const client=req.client||'WorkBuddy'
  try{
-  const result=await buddyCall(retry?'retry':'poll',{...req,expired:Date.now()-req.at>600000})
+  const timeout=client===aiClient?3600000:600000
+  const result=await buddyCall(retry?'retry':'poll',{...req,expired:Date.now()-req.at>timeout})
   if(target.wbRequest!==req)return
   if(result.status==='unknown')throw Error('未能确认送达，请核对 WorkBuddy，或稍后继续收取')
   if(!req.message){
@@ -118,10 +173,20 @@ async function pollBuddy(target,retry=false){
   if(result.status==='paused')throw Error(result.reason)
   if(result.status==='conflict')throw Error('有其他用户消息插入，已暂停归档，请到 WorkBuddy 核对。')
   if(result.status==='permission')throw Error('请在 WorkBuddy 中处理审批后继续收取。')
+  if(result.status==='waiting'&&client===aiClient&&result.sourceId&&!req.session){
+   const linked=await bindAI(target,result,()=>target.wbRequest===req)
+   if(!linked)return
+   req.session=linked.session
+   await save()
+   if(t===target)render()
+  }
   if(result.status==='reply'){
    const text=result.text
    let linked=buddySources(target,client).find(s=>s.session===result.session)
-   if(result.session&&!buddySources(target,client).length){
+   if(client===aiClient&&result.sourceId){
+    linked=await bindAI(target,result,()=>target.wbRequest===req)
+    if(!linked)return
+   }else if(result.session&&!buddySources(target,client).length){
     try{
      const row=(await api('sessions',{client})).find(s=>s.session===result.session)
      if(row){
@@ -138,6 +203,7 @@ async function pollBuddy(target,retry=false){
     if(!buddySources(target,client).length)target[buddyKey(client)]=result.session
    }
    const transfer=target.transfers?.find(x=>x.id===req.transfer)
+   if(target.pending===client){target.pending='';delete target.outgoing?.[client]}
    if(transfer)transfer.status='已收到回复'
    if(!target.messages.some(m=>m.wbReply===req.message||m.origin&&m.source===client&&m.text===text&&target.messages.indexOf(m)>target.messages.findIndex(a=>a.wbId===req.message))){
     target.messages.push({role:'assistant',source:client,text,wbReply:req.message})
@@ -150,7 +216,7 @@ async function pollBuddy(target,retry=false){
    else{renderBuddy();toast(client+' 已回复「'+target.name+'」')}
    return
   }
-  if(Date.now()-req.at>600000)throw Error('已等待十分钟，可继续收取，无需重发')
+  if(Date.now()-req.at>timeout)throw Error('已等待 '+timeout/60000+' 分钟，可继续收取，无需重发')
   buddyTimers.set(target,setTimeout(()=>pollBuddy(target),2200))
  }catch(e){
   if(target.wbRequest===req){buddyErrors.set(target,e.message);renderBuddy()}
@@ -178,5 +244,8 @@ async function resumeBuddy(){
  }
  const task=buddyTicket()
  if(task)pollBuddy(task)
+ const matchPending=()=>allTasks().filter(a=>a.pending===aiClient).forEach(matchHandoff)
+ matchPending()
+ setInterval(matchPending,15000)
  renderBuddy()
 }

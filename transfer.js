@@ -205,7 +205,7 @@ function openTransfer(){
   $('#ok').textContent={copy:'复制并切换',web:'打开并填入',direct:'发送并切换'}[channel]
   if(['buddy','webSend','codexChat'].includes(channel)){
    $('#ok').textContent='发送'
-   $('#transferChannel').textContent=channel==='buddy'?'优先续聊已关联的 '+name+' 会话。无关联时会提示在前台新建项目。':channel==='webSend'?'在 Chrome 后台续聊或新建网页会话，自动回传回答。':'通过本机 Codex CLI 续聊或新建项目，自动回传回答。'
+   $('#transferChannel').textContent=channel==='buddy'?'优先续聊已关联的 '+name+' 会话。无关联时在前台新建项目，自动收取回复。':channel==='webSend'?'在 Chrome 后台续聊或新建网页会话，自动回传回答。':'通过本机 Codex CLI 续聊或新建项目，自动回传回答。'
   }
   $('#ok').disabled=plan.over
  }

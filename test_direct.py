@@ -6,6 +6,8 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 import uuid
+import time
+from threading import Timer
 from playwright.sync_api import sync_playwright,expect
 import app
 import desktop
@@ -46,6 +48,19 @@ def fake_window(action,**data):
         else:
             assert data['session']==sessions[client] and data['background']
         log=desktop.ROOTS[client]/'local'/(sessions[client]+'.jsonl')
+        if client=='WorkBuddy AI':
+            rid=str(uuid.uuid4())
+            info=dict(conversationRequestId=rid)
+            def answer(text):
+                return dict(type='message',role='assistant',status='completed',providerData=info,
+                            content=[dict(type='output_text',text=text)])
+            append(log,dict(type='ai-title',aiTitle='new '+client),
+                   dict(type='message',role='user',providerData=dict(startsNewUserRequest=True,**info),
+                        content=[dict(type='input_text',text='<user_query>'+data['prompt']+'</user_query>')]),
+                   answer('progress only'),dict(type='function_call'))
+            Timer(4,append,args=(log,answer('reply '+client),
+                                dict(type='acp-terminal-state',requestId=rid,stopReason='end_turn'))).start()
+            return dict(detail='ok')
         append(log,dict(type='ai-title',aiTitle='new '+client),
             dict(type='message',role='user',providerData=dict(startsNewUserRequest=True),
                  content=[dict(type='input_text',text='<user_query>'+data['prompt']+'</user_query>')]),
@@ -63,7 +78,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page=browser.new_page()
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
-    page.on('dialog',lambda d:d.accept())
+    dialogs=[]
+    page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
     server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     with patch.object(app.subprocess,'run',codex),patch.object(app.shutil,'which',return_value='codex.cmd'),patch.object(desktop,'discover',return_value={}),patch.object(workbuddy,'control',fake_window):
@@ -73,6 +89,13 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
             page.select_option('#platform',name)
             page.fill('#input','Question'+str(i))
             page.click('#send')
+            if i==2:
+                expect(page.locator('#buddyOpen')).to_be_visible()
+                assert page.evaluate("!!t.wbRequest?.session")
+                assert not dialogs
+                assert page.evaluate("buddySources(t).length")==1
+                assert page.locator('#record').is_hidden()
+                page.reload()
             expect(page.locator('article')).to_have_count(2*i+2,timeout=15000)
             expect(page.locator('article').last).to_contain_text('CLI reply' if i<2 else 'reply '+name)
             if i==1:
@@ -82,6 +105,25 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         assert sessions['WorkBuddy AI']!=sessions['WorkBuddy']
         assert page.evaluate('localSources(t).length')==3
         expect(page.locator('article')).to_have_count(10)
+        assert not page.get_by_text('progress only',exact=True).count()
+        log=desktop.ROOTS['WorkBuddy AI']/'local'/(str(uuid.uuid4())+'.jsonl')
+        append(log,dict(type='message',role='user',timestamp=int(time.time()*1000),
+                        providerData=dict(startsNewUserRequest=True,conversationRequestId='manual'),
+                        content=[dict(type='input_text',text='<user_query>legacy</user_query>')]),
+               dict(type='message',role='assistant',status='completed',providerData=dict(conversationRequestId='manual'),
+                    content=[dict(type='output_text',text='recovered')]),
+               dict(type='acp-terminal-state',requestId='manual',stopReason='end_turn'))
+        page.evaluate("""async()=>{
+            const a=task('old')
+            a.pending=a.platform='WorkBuddy AI'
+            p.tasks.push(a)
+            await rememberDelivery(a,a.platform,'legacy')
+            await select(0,1)
+        }""")
+        page.reload()
+        expect(page.locator('article')).to_have_count(1)
+        expect(page.locator('article')).to_contain_text('recovered')
+        assert page.evaluate("!t.pending && buddySources(t).length===1")
         assert not errors,errors
     browser.close()
     server.shutdown()
