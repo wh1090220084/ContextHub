@@ -3,6 +3,7 @@ import json, os, re, shutil, socket, subprocess, tempfile, time
 from pathlib import Path
 from urllib.request import Request, ProxyHandler, build_opener
 from migration import import_databases
+from desktop_app import VERSION
 
 http = build_opener(ProxyHandler({}))
 
@@ -22,6 +23,7 @@ def check(app, local, portable):
             try:
                 with http.open(url+"/",timeout=1) as response:
                     html = response.read().decode()
+                    assert f"<small>{VERSION}</small>" in html
                     assert response.headers["X-ContextHub-Mode"]==("portable" if portable else "installed")
                 break
             except OSError:
@@ -36,7 +38,10 @@ def check(app, local, portable):
         assert api("state")["rev"]==0
         api("save",state={"projects":[{"name":"包装测试"}]},rev=0)
         assert api("state")["rev"]==1 and (data/"hub.db").exists()
-        assert (Path(api("extension-path"))/"manifest.json").is_file()
+        ext = Path(api("extension-path"))
+        assert (ext/"manifest.json").is_file()
+        assert (ext.parent/"qwen_desktop.ps1").is_file()
+        assert 'Qwen 桌面版' in html
         def worker(args,msg):
             return json.loads(subprocess.check_output([app/"ContextHubWorker.exe",*args],
                 input=json.dumps(msg).encode()+b"\n",env=env,timeout=8,creationflags=subprocess.CREATE_NO_WINDOW))

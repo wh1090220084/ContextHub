@@ -8,15 +8,23 @@ function visibleMessages(name,visible){
  const [users,answers]={
   'ChatGPT Web':['[data-message-author-role="user"]','[data-message-author-role="assistant"]'],
   Gemini:['user-query','model-response'],
-  Qwen:['.qwen-chat-message-user,.chat-user-message,[data-role="user"],.user-message-body','.qwen-chat-message-assistant,.chat-assistant-message,[data-role="assistant"],.response-message-body']
+  Qwen:['.qwen-chat-message-user,.chat-message-user,.user-message,.user-message-content,[data-message-author-role="user"],.chat-user-message,[data-role="user"],.user-message-body','.qwen-chat-message-assistant,.chat-message-assistant,.assistant-message,.response-message-content,[data-message-author-role="assistant"],.chat-assistant-message,[data-role="assistant"],.response-message-body']
  }[name]
  const selector=users+','+answers
  const result=[]
  for(const node of document.querySelectorAll(selector)){
   if(node.parentElement.closest(selector)||!visible(node))continue
   const role=node.matches(users)?'user':'assistant'
-  const el=node.querySelector(role==='user'?'.query-text,.whitespace-pre-wrap,.user-message-body':'.markdown,message-content,.response-message-body')||node
-  const text=el.innerText.trim()
+  const el=node.querySelector(role==='user'?'.query-text,.whitespace-pre-wrap,.user-message-body,.chat-user-message-text,.user-message-content':'.markdown,message-content,.response-message-body,.qwen-markdown,.response-message-content')||node
+  let text=el.innerText.trim()
+  if(name==='Qwen'){
+   const body=node.querySelector(role==='user'?'.user-message-content,.chat-user-message-text,.user-message-body':'.response-message-content,.response-message-body,.qwen-markdown')||el
+   const clone=body.cloneNode(true)
+   clone.querySelectorAll('button,[role=button],.message-actions,.thinking-content,script,style').forEach(x=>x.remove())
+   if(role==='user')text=clone.textContent.trim()
+   else if(body.querySelector('button,[role=button],.thinking-content'))text=clone.textContent.trim()
+   else text=body.innerText.trim()
+  }
   if(text)result.push({role,text})
  }
  return result
@@ -32,7 +40,7 @@ function watchConversation(job,send,say,visible){
    clearInterval(timer);return
   }
   if(!known&&!/^\/(app|chat|c)\/[A-Za-z0-9_-]+\/?$/.test(location.pathname))return
-  const streaming=document.querySelector('[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="停止生成"],.result-streaming,[data-is-streaming="true"]')
+  const streaming=[...document.querySelectorAll('[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="停止生成"],.result-streaming,[data-is-streaming="true"],.chat-prompt-stop-button,button[aria-label="停止"]')].find(visible)
   if(streaming&&visible(streaming)){since=Date.now();return}
   const rows=visibleMessages(job.name,visible)
   if(!rows.length)return
@@ -54,7 +62,8 @@ function watchConversation(job,send,say,visible){
    if(job.echo){
     const echo=hashes.indexOf(job.echo,start)
     if(echo===-1){say('等待识别发送的原文。若网页折叠或改写了内容，请展开或手动录入。');return}
-    if(!known)start=echo
+    if(job.name==='Qwen'&&hashes.indexOf(job.echo,echo+1)!==-1){say('多条提问相同，无法确定本轮。');return}
+    if(!known||job.recover)start=echo
     rows[echo]={echo:true}
    }else if(!job.anchor)return
    if(start>=rows.length){since=0;return}

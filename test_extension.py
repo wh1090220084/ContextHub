@@ -23,8 +23,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         url=r.request.url
         if url.startswith('http://127.0.0.1:'):return r.continue_()
         for name,html in fixtures.items():
+            if name=='Qwen' and url=='https://chat.qwen.ai/c/recover':return r.fulfill(content_type='text/html; charset=utf-8',body=recovery)
             if url==app.SITES[name] or url==app.SITES[name]+'/thread1':
-                return r.fulfill(content_type='text/html',body=html)
+                return r.fulfill(content_type='text/html; charset=utf-8',body=html)
         r.abort()
     ctx.route('**/*',route)
     hub=ctx.pages[0]
@@ -124,7 +125,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     assert hub.locator('article').count()==12
     print('Collaboration routing and late responses PASS')
     hub.click('#exitStudio')
-    hub.on('dialog',lambda d:d.accept())
+    hub.on('dialog',lambda d:d.accept('https://chat.qwen.ai/c/recover') if d.type=='prompt' else d.accept())
     hub.click('#agents')
     hub.fill('#aGoal','检索资料')
     hub.get_by_text('本地拆分',exact=True).click()
@@ -198,5 +199,37 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     hub.click('#webRelease')
     expect(hub.locator('#input')).to_have_value('leave draft intact')
     print('Direct mode preserves draft and recovers request PASS')
+    fixtures['Qwen']='''<button onclick="document.querySelector('dialog').showModal()">新建项目</button>
+    <dialog role="dialog">项目<input><button onclick="document.querySelector('h1').innerText=document.querySelector('input').value;document.querySelector('dialog').close()">创建</button></dialog>
+    <main><h1></h1></main><textarea placeholder="Ask" hidden></textarea>
+    <textarea class="message-input-textarea"></textarea>
+    <div class="message-input-right-button-send"><button class="send-button" aria-label="发送" onmousedown="this.dataset.ready=1" onclick="if(this.dataset.ready)submitQ()">Send</button></div>
+    <script>function submitQ(){
+      const el=document.querySelector('.message-input-textarea')
+      const user=document.createElement('div')
+      user.className='qwen-chat-message-user'
+      user.innerText=el.value
+      el.value=''
+      document.body.append(user)
+      document.body.insertAdjacentHTML('beforeend','<div class="qwen-chat-message-assistant"><div class="qwen-markdown">qwen result</div>Copy</div>')
+      history.pushState({},'', '/c/qwen1')
+    }</script>'''
+    hub.fill('#input','qwen question')
+    with ctx.expect_page() as dest:
+        hub.click('#send')
+    hub.get_by_text('qwen result',exact=True).wait_for(timeout=20000)
+    assert dest.value.locator('h1').inner_text()==hub.evaluate('p.name')
+    assert dest.value.locator('.qwen-chat-message-user').count()==1
+    assert hub.get_by_text('qwen question',exact=True).count()==1
+    print('Qwen web push and return PASS')
+    import html
+    expected=hub.evaluate("planContext(p,t,'lost',t.policy).prompt")
+    recovery='<div class="user-message">'+html.escape(expected)+'<button>展开</button></div><div class="assistant-message">returned reply</div>'
+    hub.evaluate("t.web.Qwen={id:crypto.randomUUID(),active:true,delivery:{question:'lost',confirmed:false}};render()")
+
+    hub.click('#qwenRecover')
+    hub.get_by_text('returned reply',exact=True).wait_for(timeout=18000)
+    assert hub.get_by_text('lost',exact=True).count()==1
+    print('Qwen recover PASS')
     ctx.close()
     server.shutdown()

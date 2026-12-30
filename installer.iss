@@ -1,7 +1,7 @@
 ﻿[Setup]
 #define AppVersion GetFileVersion("dist\ContextHub\ContextHub.exe")
 #ifndef HubVersion
-#define HubVersion "1.0.0"
+#define HubVersion "1.1.0"
 #endif
 AppId=ContextHub.Desktop
 AppName=ContextHub

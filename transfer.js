@@ -96,8 +96,9 @@ function openTransfer(){
   refresh()
   if(before.plan.prompt!==current.plan.prompt)throw Error('资料有更新，请核对后再试')
   const {name,question,plan,channel}=current
+  if(channel==='qwenDesktop'&&qwenTicket())throw Error('请先完成或停止上轮 Qwen 桌面任务')
   if(channel==='buddy'&&buddyTicket())throw Error('请先等待本轮 WorkBuddy 回答')
-  if(channel==='webSend'&&!directExtension)throw Error('请先连接 Chrome 扩展 0.5.0，或选择手动交接')
+  if(channel==='webSend'&&(!directExtension||name==='Qwen'&&!qwenReady))throw Error('请先连接 Chrome 扩展 0.5.2，或选择手动交接')
   if(channel==='webSend'&&source.web?.[name]?.delivery)throw Error('请先等待本轮网页回复')
   if(plan.over)throw Error('超出预算，请更换范围或调整迁移设置')
   const provider=name.split(' ')[0]
@@ -123,12 +124,13 @@ function openTransfer(){
   }
   source.transfers=[entry,...(source.transfers||[])].slice(0,30)
   source.platform=name
-  if(['buddy','webSend','codexChat'].includes(channel)){
+  if(['buddy','webSend','codexChat','qwenDesktop'].includes(channel)){
    input.value=question
    dialog.close()
    render()
    await save()
    if(channel==='webSend')await deliverWeb(source,name,question,plan,entry)
+   else if(channel==='qwenDesktop')await sendQwen(source,question,plan,entry)
    else if(channel==='codexChat')await sendCodexChat(source,question,plan,entry)
    else await sendBuddy(source,question,plan,entry)
    return false
@@ -185,9 +187,9 @@ function openTransfer(){
   const extra=[...selected].map(i=>items[i]).map(x=>({kind:'result',title:'相关记忆 · '+x.name,time:'本次交接',text:x.f.text}))
   const taskCopy={...source,assists:[...(source.assists||[]),...extra]}
   const plan=planContext(pr,taskCopy,question,{...policy,mode:mode.value})
-  manual.hidden=!buddy(name)&&!isWeb(name)&&name!=='ChatGPT'
+  manual.hidden=!buddy(name)&&!isWeb(name)&&name!=='ChatGPT'&&name!==qwenDesktop
   const byHand=!manual.hidden&&$('#transferManual').checked
-  const channel=byHand?(isWeb(name)&&linked?'web':'copy'):buddy(name)?'buddy':isWeb(name)?'webSend':isCodexChat(name)?'codexChat':'direct'
+  const channel=byHand?(isWeb(name)&&linked?'web':'copy'):name===qwenDesktop?'qwenDesktop':buddy(name)?'buddy':isWeb(name)?'webSend':isCodexChat(name)?'codexChat':'direct'
   current={name,question,plan,channel}
   $('#transferText').value=plan.prompt
   $('#transferCounts').innerHTML=[['消息原文',plan.originals.length+'/'+plan.total],['文本文件',plan.fileCount+'/'+plan.fileTotal],['知识引用',source.refs?.length||0],['技能与资料',taskCopy.assists.length]].map(([k,n])=>'<div><strong>'+n+'</strong>'+k+'</div>').join('')
@@ -203,9 +205,9 @@ function openTransfer(){
   $('#alsoLaunch').hidden=channel!=='copy'
   $('#transferChannel').textContent='先保存任务快照。仅发送预览文本，不上传原始附件或平台内部状态。'+({copy:'请在目标平台粘贴并发送。',web:'扩展会打开新会话并尝试填入，请核对后发送。',direct:'直接调用模型，回复会加入当前任务。'}[channel])
   $('#ok').textContent={copy:'复制并切换',web:'打开并填入',direct:'发送并切换'}[channel]
-  if(['buddy','webSend','codexChat'].includes(channel)){
+  if(['buddy','webSend','codexChat','qwenDesktop'].includes(channel)){
    $('#ok').textContent='发送'
-   $('#transferChannel').textContent=channel==='buddy'?'优先续聊已关联的 '+name+' 会话。无关联时在前台新建项目，自动收取回复。':channel==='webSend'?'在 Chrome 后台续聊或新建网页会话，自动回传回答。':'通过本机 Codex CLI 续聊或新建项目，自动回传回答。'
+   $('#transferChannel').textContent=channel==='qwenDesktop'?'通过本机 Qwen 发送预览文本及本轮随机识别码，请保持目标任务打开以接收回答。':channel==='buddy'?'优先续聊已关联的 '+name+' 会话。无关联时在前台新建项目，自动收取回复。':channel==='webSend'?'在 Chrome 后台续聊或新建网页会话，自动回传回答。':'通过本机 Codex CLI 续聊或新建项目，自动回传回答。'
   }
   $('#ok').disabled=plan.over
  }

@@ -159,6 +159,7 @@ async function sendCurrent(manual){
  if(!q&&!t.messages.length&&!t.notes&&!p.memory&&!t.refs?.length&&!t.assists?.length)return toast('请先输入任务或导入记录')
  const plan=planContext(p,t,q,t.policy)
  const {prompt,messages}=plan
+ if(!manual&&name===qwenDesktop)return sendQwen(target,q,plan)
  if(!manual&&isWeb(name)){
   if(!canFill()||!directExtension)return $('#extension').click()
   return deliverWeb(target,name,q,plan)
@@ -236,12 +237,13 @@ async function init(){
  state=data.state||{projects:[project('可见光 + 红外融合','评估 WFUSE 实现的创新性')],i:0,j:0,models:{}}
  p=state.projects[state.i];t=p.tasks[state.j];render()
 }
-let linked=false,directExtension=false
+let qwenReady=false,linked=false,directExtension=false
 const canFill=()=>linked&&['ChatGPT Web','Qwen','Gemini'].includes(t.platform)
 const emit=(type,data)=>document.dispatchEvent(new CustomEvent('hub:'+type,{detail:JSON.stringify(data)}))
 document.addEventListener('hub:ready',e=>{
  const version=JSON.parse(e.detail)
- directExtension=version==='0.5.0'
+ qwenReady=version==='0.5.2'
+ directExtension=['0.5.0','0.5.1','0.5.2'].includes(version)
  if(!directExtension&&!['0.3.1','0.4.0'].includes(version)){
   $('#extension').textContent='◇　请重新加载扩展'
   return
@@ -285,7 +287,7 @@ document.addEventListener('hub:return',async e=>{
   ack({ok:true});toast('回答已保存到「'+task.name+'」')
  }catch{ack({error:'保存未成功，请保留回答并刷新原窗口后重试'})}
 })
-$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web。新版扩展 0.5.0 默认在后台标签页发送，并把回答自动带回原任务。请确认当前 Chrome 登录账号并保留两个页面。如需预览，请点「手动交接」。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
+$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web。新版扩展 0.5.2 默认在后台标签页发送，并把回答自动带回原任务。请确认当前 Chrome 登录账号并保留两个页面。如需预览，请点「手动交接」。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
 $('#extension').addEventListener('click',async()=>{
  const folder=$('#folder')
  folder.readOnly=true;$('#ok').disabled=true

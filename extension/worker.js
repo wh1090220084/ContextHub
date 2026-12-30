@@ -11,12 +11,13 @@ chrome.tabs.onRemoved.addListener(id=>store.remove(String(id)))
 async function handle(m,s){
  if(s.frameId!==0||!s.tab)return {}
  if(m.action==='open'&&s.url===hub){
-  const {name,id,prompt,sync,url,anchor,direct}=m.job
+  const {name,id,prompt,sync,url,anchor,direct,project,echo,recover}=m.job
   if(!Object.hasOwn(sites,name)||(!prompt&&!url)||!id||url&&(!sync||!valid(name,url)))return {error:'交接无效'}
+  if(recover&&(!url||name!=='Qwen'||prompt||direct||!echo&&!anchor))return {error:"补收请求无效"}
   const tab=await chrome.tabs.create({url:'about:blank',active:false})
   const key=String(tab.id)
   try{
-   await store.set({[key]:{name,id,prompt,sync,url,anchor,direct:direct===true&&!!sync,from:s.tab.id,expires:Date.now()+1800000}})
+   await store.set({[key]:{name,id,prompt,sync,url,anchor,project,echo,recover,direct:direct===true&&!!sync,from:s.tab.id,expires:Date.now()+1800000}})
    await chrome.tabs.update(tab.id,{url:url||sites[name],active:!direct})
    return {ok:true}
   }catch(e){await chrome.tabs.remove(tab.id);throw e}
@@ -28,14 +29,16 @@ async function handle(m,s){
   return chrome.tabs.sendMessage(job.from,{action:'deliveryIssue',name:job.name,id:job.id,problem:m.problem,request:crypto.randomUUID()})
  }
  if(m.action==='get'){
-  if(new URL(s.url).pathname!==new URL(job.url||sites[job.name]).pathname)return {}
+  const current=new URL(s.url)
+  const returning=job.name==='Qwen'&&!job.url&&job.echo&&!job.prompt&&valid(job.name,current.origin+current.pathname)
+  if(!returning&&current.pathname!==new URL(job.url||sites[job.name]).pathname)return {}
   if(Date.now()>job.expires)delete job.prompt
   const direct=job.direct&&!!job.prompt&&job.expires-Date.now()>1740000
   if(job.direct){
    job.direct=false
    await store.set({[key]:job})
   }
-  return {prompt:job.prompt,name:job.name,sync:job.sync,url:job.url,anchor:job.anchor,echo:job.echo,direct}
+  return {project:job.project,recover:job.recover,prompt:job.prompt,name:job.name,sync:job.sync,url:job.url,anchor:job.anchor,echo:job.echo,direct}
  }
  if(m.action==='filled'){
   const verify=m.direct&&!!job.prompt&&job.sync

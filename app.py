@@ -3,6 +3,8 @@ import hashlib
 import uuid
 import project_index
 import desktop
+import codex_projects
+import qwen_desktop
 import knowledge
 import hub_tools
 import agents
@@ -16,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 from hub_runtime import DATA, FROZEN, PORTABLE
 HOME = Path.home() / ".codex"
 TOKEN = secrets.token_urlsafe()
-APPS = {"ChatGPT":"OpenAI.Codex_2p2nqsd0c76g0!App","WorkBuddy":"WorkBuddy.WorkBuddy","WorkBuddy AI":"WorkBuddy.WorkBuddyAI"}
+APPS = {"Qwen 桌面版":"com.qwen.chat","ChatGPT":"OpenAI.Codex_2p2nqsd0c76g0!App","WorkBuddy":"WorkBuddy.WorkBuddy","WorkBuddy AI":"WorkBuddy.WorkBuddyAI"}
 SITES = {"Gemini":"https://gemini.google.com/app","Qwen":"https://chat.qwen.ai/","ChatGPT Web":"https://chatgpt.com/"}
 ENDPOINTS = {"OpenAI":"https://api.openai.com/v1","Gemini":"https://generativelanguage.googleapis.com/v1beta/openai","Qwen":"https://dashscope.aliyuncs.com/compatible-mode/v1"}
 def db():
@@ -35,6 +37,7 @@ def workspace_dir(f):
     except (OSError,ValueError): return ""
 
 def sessions(sid=None,cursor=None,client="Codex",tail=False):
+    if client=="Qwen 桌面版": return qwen_desktop.sessions(sid,cursor,tail)
     if client in desktop.ROOTS:
         return desktop.catalog(client) if sid is None else desktop.read(client,sid,cursor,tail)
     if client!="Codex": raise ValueError("未知客户端")
@@ -85,6 +88,24 @@ def sessions(sid=None,cursor=None,client="Codex",tail=False):
         return dict(messages=items if mode=="items" else out,
                     cursor=dict(offset=offset,anchor=anchor(offset),mode=mode))
 
+def migration_folder(source):
+    client=source.get("client")
+    if client not in desktop.ROOTS:
+        raise ValueError("请选择 WorkBuddy 本机会话")
+    row=next((s for s in desktop.catalog(client) if s["id"]==source.get("id")),None)
+    if not row or row["cwd"]!=source.get("cwd"):
+        raise ValueError("源会话或工作目录已变化")
+    folder=Path(row["cwd"])
+    if not folder.is_absolute() or not folder.name or str(folder).startswith("\\\\") or not folder.is_dir():
+        raise ValueError("原项目目录不可用")
+    return folder.resolve()
+
+
+def open_project(d):
+    folder=migration_folder(d["source"])
+    return codex_projects.ensure(folder,d.get("thread"))
+
+
 def generate(d):
     prompt = d["prompt"]
     if d["provider"]=="Codex":
@@ -97,10 +118,14 @@ def generate(d):
             cwd=tmp
             if d.get("bind"):
                 root=DATA.resolve()
-                folder=root/"codex-projects"/str(uuid.UUID(d["project"]))
-                if not folder.resolve().is_relative_to(root):
-                    raise ValueError("工作目录无效")
-                folder.mkdir(parents=True,exist_ok=True)
+                if d.get("migrationSource"):
+                    folder=migration_folder(d["migrationSource"])
+                    codex_projects.ensure(folder)
+                else:
+                    folder=root/"codex-projects"/str(uuid.UUID(d["project"]))
+                    if not folder.resolve().is_relative_to(root):
+                        raise ValueError("工作目录无效")
+                    folder.mkdir(parents=True,exist_ok=True)
                 cwd=str(folder)
                 args.append("--json")
             if d.get("resume"):
@@ -124,7 +149,13 @@ def generate(d):
                 row=next((r for r in sessions() if thread and r["session"]==thread),None)
                 if row:
                     row.update(active=True,cursor=sessions(row["id"],tail=True)["cursor"])
-                return dict(text=text,source=row)
+                result=dict(text=text,source=row)
+                if d.get("migrationSource") and row:
+                    try:
+                        row["nativeProject"]=codex_projects.ensure(folder,thread)
+                    except Exception as error:
+                        result["groupError"]=str(error)
+                return result
             return out.read_text("utf8")
     base = ENDPOINTS[d["provider"]]
     body = dict(model=d["model"],messages=d["messages"])
@@ -149,6 +180,8 @@ def route(path,d):
         return dispatch(path,d)
 
 def dispatch(path,d):
+    if path=="/open-project": return open_project(d)
+    if path=="/qwen": return qwen_desktop.handle(d)
     if path=="/channels": return desktop.discover(APPS)
     if path=="/extension-path": return str(ROOT/"extension")
     if path=="/backups": return workspace.handle(DATA,d)

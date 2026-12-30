@@ -22,12 +22,12 @@ def discover(apps):
     result={"Codex CLI":{"installed":bool(shutil.which("codex.cmd"))}}
     if sys.platform=="win32":
         script="""$ErrorActionPreference='Stop'
-        Get-Process | Where-Object {$_.ProcessName -in 'ChatGPT','WorkBuddy-app','WorkBuddyAI-app'} | Select-Object -ExpandProperty ProcessName -Unique
-        Get-StartApps | Where-Object {$_.Name -in 'ChatGPT','WorkBuddy','WorkBuddy AI'} | Select-Object -ExpandProperty AppID"""
+        Get-Process | Where-Object {$_.ProcessName -in 'ChatGPT','WorkBuddy-app','WorkBuddyAI-app','Qwen'} | Select-Object -ExpandProperty ProcessName -Unique
+        Get-StartApps | Where-Object {$_.Name -in 'ChatGPT','WorkBuddy','WorkBuddy AI','Qwen'} | Select-Object -ExpandProperty AppID"""
         try:
             names=subprocess.check_output(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
                 creationflags=subprocess.CREATE_NO_WINDOW,timeout=10,stderr=subprocess.DEVNULL).decode("ascii","ignore").splitlines()
-            for name,process in {"ChatGPT":"ChatGPT","WorkBuddy":"WorkBuddy-app","WorkBuddy AI":"WorkBuddyAI-app"}.items():
+            for name,process in {"Qwen 桌面版":"Qwen","ChatGPT":"ChatGPT","WorkBuddy":"WorkBuddy-app","WorkBuddy AI":"WorkBuddyAI-app"}.items():
                 result[name]=dict(installed=apps[name] in names or process in names,running=process in names)
         except (OSError,subprocess.SubprocessError):
             pass

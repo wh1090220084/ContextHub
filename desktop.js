@@ -1,5 +1,5 @@
 const buddy=name=>name==='WorkBuddy'||name==='WorkBuddy AI'
-const defaultClient=()=>buddy(t.platform)?t.platform:'Codex'
+const defaultClient=()=>buddy(t.platform)||t.platform===qwenDesktop?t.platform:'Codex'
 const clientOf=source=>source.client||'Codex'
 const localSources=task=>Object.values(task.codex||{})
 const nativeHash=text=>digest(text.replace(/\r\n/g,'\n').trim())
