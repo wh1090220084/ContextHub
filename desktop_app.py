@@ -75,7 +75,7 @@ def version_message(tag):
 
 def main():
     from PyQt5.QtCore import QObject, QTimer, pyqtSignal
-    from PyQt5.QtGui import QColor,QIcon,QPainter,QPixmap
+    from PyQt5.QtGui import QIcon
     from PyQt5.QtWidgets import QApplication,QMenu,QMessageBox,QSystemTrayIcon,QFileDialog
 
     qt=QApplication(sys.argv)
@@ -83,8 +83,7 @@ def main():
         import win32event
         mutex=win32event.CreateMutex(None,False,r"Local\ContextHubInstalled")
     qt.setQuitOnLastWindowClosed(False)
-    if FROZEN:
-        qt.setWindowIcon(QIcon(str(app.ROOT/"ContextHub.ico")))
+    qt.setWindowIcon(QIcon(str(app.ROOT/"assets"/"ContextHub.ico")))
     if not QSystemTrayIcon.isSystemTrayAvailable() and "--smoke-test" not in sys.argv:
         QMessageBox.warning(None,"ContextHub","系统托盘不可用，请使用 start.bat 启动。")
         return 1
@@ -129,17 +128,7 @@ def main():
         QMessageBox.critical(None,"ContextHub","数据目录无法写入或导入、恢复失败。请检查权限和原数据库。")
         return 1
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    pix=QPixmap(64,64)
-    pix.fill(QColor("#106657"))
-    painter=QPainter(pix)
-    painter.setPen(QColor("white"))
-    font=painter.font()
-    font.setPixelSize(42)
-    font.setBold(True)
-    painter.setFont(font)
-    painter.drawText(15,47,"C")
-    painter.end()
-    tray=QSystemTrayIcon(qt.windowIcon() if FROZEN else QIcon(pix),qt)
+    tray=QSystemTrayIcon(qt.windowIcon(),qt)
     tray.setToolTip("ContextHub "+VERSION)
     menu=QMenu()
     menu.addAction("打开 ContextHub",window)

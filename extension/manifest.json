@@ -2,6 +2,7 @@
  "manifest_version":3,
  "name":"ContextHub 网页交接",
  "version":"0.5.2",
+ "icons":{"16":"icon16.png","32":"icon32.png","48":"icon48.png","128":"icon128.png"},
  "description":"在 Chrome 后台新建或继续指定 AI 对话，自动将回复归档至发起任务。支持手动填入。",
  "permissions":["storage"],
  "background":{"service_worker":"worker.js"},

@@ -52,7 +52,7 @@ function render(){
  const divider=last!==m.source?'<div class="stamp">──　'+esc(m.source)+'　──</div>':''
  last=m.source
  return divider+'<article class="'+m.role+'">'+(m.role==='user'?'':'<strong>'+esc(m.source)+'</strong>')+'<div>'+citationText(m)+'</div>'+proposalMarkup(m)+'</article>'
- }).join('')||'<div class="empty"><div class="logo">◈</div><div class="eyebrow">任务工作区</div><h1>'+esc(t.name)+'</h1><p>选择已有的客户端会话继续工作，或直接在下方输入新问题。</p><div class="cards"><button id="startImport"><strong>从 Codex 继续　↗</strong><small>导入历史或跟进新消息</small></button><button id="startBuddy"><strong>关联 WorkBuddy　↗</strong><small>支持 WorkBuddy 和 AI 版</small></button><button id="startContext"><strong>补充项目背景　＋</strong><small>添加文件、记忆与进度</small></button></div></div>'
+ }).join('')||'<div class="empty"><img class="logo" src="/assets/context-hub.svg" width="55" height="55" alt=""><div class="eyebrow">任务工作区</div><h1>'+esc(t.name)+'</h1><p>选择已有的客户端会话继续工作，或直接在下方输入新问题。</p><div class="cards"><button id="startImport"><strong>从 Codex 继续　↗</strong><small>导入历史或跟进新消息</small></button><button id="startBuddy"><strong>关联 WorkBuddy　↗</strong><small>支持 WorkBuddy 和 AI 版</small></button><button id="startContext"><strong>补充项目背景　＋</strong><small>添加文件、记忆与进度</small></button></div></div>'
  if($('#startImport')){$('#startImport').onclick=()=>importClient('Codex',true);$('#startBuddy').onclick=()=>importClient('WorkBuddy',true);$('#startContext').onclick=()=>$('#context').click()}
  area.scrollTop=area.scrollHeight;update()
 }

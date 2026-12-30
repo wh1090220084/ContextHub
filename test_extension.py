@@ -16,6 +16,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     ext=Path(tmp)/'extension'
     ext.mkdir()
     for f in Path('extension').iterdir():
+        if f.suffix=='.png':
+            (ext/f.name).write_bytes(f.read_bytes())
+            continue
         (ext/f.name).write_text(f.read_text('utf8').replace('8765',str(server.server_port)),encoding='utf8')
     ctx=pw.chromium.launch_persistent_context(str(Path(tmp)/'profile'),channel='chromium',headless=True,args=[f'--disable-extensions-except={ext}',f'--load-extension={ext}'])
     ctx.set_default_timeout(15000)

@@ -259,6 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/transfer.css": kind="text/css"
         if self.path=="/workbuddy.js": kind="text/javascript"
         if self.path=="/channels.js": kind="text/javascript"
+        if self.path=="/assets/context-hub.svg": kind="image/svg+xml"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
     def do_POST(self):

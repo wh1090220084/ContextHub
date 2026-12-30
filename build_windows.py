@@ -44,7 +44,7 @@ def package():
     chrome = OUT/f"ContextHub-Chrome-v{ext_version}.zip"
     with ZipFile(chrome,"w",ZIP_DEFLATED) as z:
         for path in sorted(ext.iterdir()):
-            if path.suffix in (".json",".js"):
+            if path.suffix in (".json",".js",".png"):
                 z.write(path,path.name)
     lines = []
     for path in (out,portable,chrome):

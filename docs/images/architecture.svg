@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 542" width="1040" height="542" role="img" aria-labelledby="title desc">
+<title id="title">ContextHub 系统架构</title>
+<desc id="desc">浏览器工作区连接本机服务和 Chrome 扩展。工作区编排任务，本机服务保存状态和调用工具，通过网页、桌面客户端、CLI 或 API 发送上下文并接收回答。</desc>
+<defs>
+ <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#228a76"/></marker>
+ <style>
+ text{font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#153f3a;font-weight:600;font-size:20px}
+ .s{fill:#516e68;font-weight:400;font-size:16px}
+ .k{font-size:15px;fill:#107662;letter-spacing:1px}
+ .card{fill:white;stroke:#c8ddd6}
+ .flow{fill:none;stroke:#228a76;stroke-width:2;marker-start:url(#arrow);marker-end:url(#arrow)}
+ </style>
+</defs>
+<rect width="1040" height="542" rx="22" fill="#f3f8f6"/>
+<rect x="24" y="23" width="586" height="496" rx="16" fill="#e3f1eb" stroke="#bddcd0" stroke-dasharray="5 5"/>
+<text class="k" x="48" y="59">本机工作空间</text>
+<text class="s" x="580" y="59" text-anchor="end">127.0.0.1:8765</text>
+<text class="k" x="684" y="59">平台连接</text>
+<g class="card">
+ <rect x="48" y="84" width="538" height="104" rx="12"/>
+ <rect x="48" y="392" width="253" height="101" rx="12"/>
+ <rect x="318" y="392" width="268" height="101" rx="12"/>
+ <rect x="684" y="84" width="332" height="104" rx="12"/>
+ <rect x="684" y="222" width="332" height="126" rx="12"/>
+ <rect x="684" y="382" width="332" height="111" rx="12"/>
+</g>
+<rect x="48" y="232" width="538" height="116" rx="12" fill="#0c6559"/>
+<g class="flow">
+ <path d="M317 193V227"/><path d="M174 353V387"/><path d="M452 353V387"/>
+ <path d="M591 136H679"/><path d="M591 267H679"/><path d="M591 318H635V438H679"/>
+</g>
+<text x="72" y="124">浏览器工作区</text>
+<text class="s" x="72" y="159">项目与任务　/　上下文预算　/　迁移预览　/　回答归档</text>
+<text x="72" y="277" style="fill:white">ContextHub 本机服务</text>
+<text x="72" y="313" class="s" style="fill:#cbf3e5">Python HTTP 服务　·　客户端适配　·　Agent 任务调度</text>
+<text x="69" y="433">本地存储</text>
+<text x="69" y="465" class="s">SQLite · 文件 · 快照与备份</text>
+<text x="340" y="433">知识与工具</text>
+<text x="340" y="465" class="s">文档检索 · 技能 · MCP</text>
+<text x="706" y="124">Chrome 扩展</text>
+<text x="706" y="159" class="s">ChatGPT Web · Gemini · Qwen</text>
+<text x="706" y="259">桌面客户端与 CLI</text>
+<text x="706" y="293" class="s">WorkBuddy · WorkBuddy AI</text>
+<text x="706" y="319" class="s">Qwen 桌面版 · Codex CLI</text>
+<text x="706" y="426">模型 API</text>
+<text x="706" y="461" class="s">OpenAI · Gemini · Qwen</text>
+</svg>

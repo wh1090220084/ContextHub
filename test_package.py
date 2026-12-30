@@ -39,7 +39,10 @@ def check(app, local, portable):
         api("save",state={"projects":[{"name":"包装测试"}]},rev=0)
         assert api("state")["rev"]==1 and (data/"hub.db").exists()
         ext = Path(api("extension-path"))
-        assert (ext/"manifest.json").is_file()
+        assert (ext.parent/"assets"/"ContextHub.ico").is_file()
+        assert http.open(url+"/assets/context-hub.svg").read().startswith(b"<svg")
+        for icon in json.loads((ext/"manifest.json").read_text("utf8"))["icons"].values():
+            assert (ext/icon).is_file()
         assert (ext.parent/"qwen_desktop.ps1").is_file()
         assert 'Qwen 桌面版' in html
         def worker(args,msg):

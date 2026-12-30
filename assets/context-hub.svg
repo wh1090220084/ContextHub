@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>ContextHub</title>
+  <defs>
+    <linearGradient id="tile" x2=".85" y2="1">
+      <stop stop-color="#108876"/><stop offset="1" stop-color="#073d3c"/>
+    </linearGradient>
+    <linearGradient id="link" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#baffdf"/><stop offset="1" stop-color="#42e4b0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#tile)"/>
+  <path d="M88 34 70 24Q64 20 58 24L31 40Q25 43 25 51V77Q25 85 31 88L58 104Q64 108 70 104L88 94" fill="none" stroke="white" stroke-width="13" stroke-linecap="round"/>
+  <path d="M62 64H84L101 49M84 64L101 79" stroke="url(#link)" stroke-width="9" fill="none" stroke-linejoin="round"/>
+  <g fill="#80ffcc"><circle cx="62" cy="64" r="12"/><circle cx="101" cy="49" r="9"/><circle cx="101" cy="79" r="9"/></g>
+</svg>

@@ -1,6 +1,32 @@
-# ContextHub 1.1.0
+<p align="center">
+  <img src="assets/context-hub.svg" width="88" height="88" alt="ContextHub">
+</p>
+<h1 align="center">ContextHub 1.1.0</h1>
 
 一个在本机运行的跨平台 AI 工作空间。把项目文件、对话、决策和工具结果留在同一个任务里，可以把一份可核对的工作上下文交给另一种模型。
+
+## 界面预览
+
+在同一个任务里从 Codex 切换到 Gemini，左侧保留项目分组，中间按来源展示对话，右侧显示输入预算和关联资料。以下截图使用演示数据。
+
+![ContextHub 工作区，展示同一任务中来自 Codex 和 Gemini 的对话](docs/images/workspace.png)
+
+<details>
+<summary><strong>查看迁移任务界面</strong> · 从 Gemini API 切换到 Qwen 桌面版</summary>
+
+选择目标平台和迁移范围，核对消息、文件和知识引用的数量。展开「查看实际发送文本」可以在发送前检查本轮上下文。
+
+<img src="docs/images/transfer.png" width="560" alt="迁移任务窗口，显示目标平台、下一步请求和上下文预览">
+
+</details>
+
+## 系统架构
+
+![ContextHub 架构图，展示浏览器工作区、本机服务、存储、工具和三种平台连接方式](docs/images/architecture.svg)
+
+浏览器工作区按任务组装上下文。网页对话由 Chrome 扩展打开和同步，桌面客户端、CLI 与模型 API 由本机服务调用。收到回答后，工作区将它写回原任务并标记来源。
+
+项目记录和快照保存在本机。发送时，所选上下文会交给目标平台处理。网页版和桌面版能否自动回传，取决于登录状态和客户端能否识别对应会话。
 
 ## Windows 快速开始
 
