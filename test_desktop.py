@@ -49,12 +49,9 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
         assert data["resume"]==log.stem and "original codex" not in data["prompt"]
         append(log,event("user",data["prompt"]),event("agent","codex completed"))
         return "codex completed"
-    with patch.object(app.subprocess,'run') as run:
-        run.return_value.returncode=1
-        try:app.generate(dict(provider='Codex',prompt='test',resume=log.stem))
-        except ValueError:pass
-        cmd=run.call_args.args[0]
-        assert cmd[-3:]==['resume',uid,'-'] and 'read-only' in cmd
+    with patch.object(app.codex_chat,'run',return_value=(uid,'ok')) as run:
+        assert app.generate(dict(provider='Codex',prompt='test',resume=log.stem))=='ok'
+        assert run.call_args.kwargs['resume']==uid
     app.generate=mock_model
     server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()

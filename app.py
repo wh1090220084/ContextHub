@@ -4,6 +4,7 @@ import uuid
 import project_index
 import desktop
 import codex_projects
+import codex_chat
 import qwen_desktop
 import knowledge
 import hub_tools
@@ -103,60 +104,57 @@ def migration_folder(source):
 
 def open_project(d):
     folder=migration_folder(d["source"])
-    return codex_projects.ensure(folder,d.get("thread"))
+    result=codex_projects.ensure(folder,d.get("thread"))
+    if d.get("desktop"):
+        result["openRequested"]=codex_projects.open_workspace(folder)
+    return result
 
 
 def generate(d):
     prompt = d["prompt"]
     if d["provider"]=="Codex":
-        cmd = shutil.which("codex.cmd")
-        if not cmd: raise ValueError("未找到 codex.cmd")
-        js = Path(cmd).parent/"node_modules/@openai/codex/bin/codex.js"
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp)/"answer.txt"
-            args=["node",str(js),"exec","--skip-git-repo-check","--sandbox","read-only","-o",str(out)]
-            cwd=tmp
-            if d.get("bind"):
-                root=DATA.resolve()
-                if d.get("migrationSource"):
-                    folder=migration_folder(d["migrationSource"])
-                    codex_projects.ensure(folder)
-                else:
-                    folder=root/"codex-projects"/str(uuid.UUID(d["project"]))
-                    if not folder.resolve().is_relative_to(root):
-                        raise ValueError("工作目录无效")
-                    folder.mkdir(parents=True,exist_ok=True)
-                cwd=str(folder)
-                args.append("--json")
-            if d.get("resume"):
-                sid=d["resume"]
-                if not desktop.UUID.fullmatch(sid[-36:]) or not any(
-                        f.stem==sid for f in (HOME/"sessions").rglob("rollout-*.jsonl")):
-                    raise ValueError("未找到对应的 Codex 会话")
-                args.extend(["resume",sid[-36:]])
-            proc = subprocess.run([*args,"-"],
-                cwd=cwd,input=prompt.encode(),capture_output=True,timeout=300,
-                creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-            if proc.returncode or not out.exists(): raise ValueError("Codex 调用失败，请检查 CLI 登录、网络与安装路径")
-            if d.get("bind"):
-                text=out.read_text("utf8")
-                thread=next((r.get("thread_id") for r in map(desktop.record,proc.stdout.splitlines())
-                             if r.get("type")=="thread.started"),None)
-                if d.get("resume"):
-                    if thread and thread!=sid[-36:]:
-                        raise ValueError("Codex 返回了其他会话，已暂停归档")
-                    return dict(text=text)
-                row=next((r for r in sessions() if thread and r["session"]==thread),None)
-                if row:
-                    row.update(active=True,cursor=sessions(row["id"],tail=True)["cursor"])
-                result=dict(text=text,source=row)
-                if d.get("migrationSource") and row:
-                    try:
-                        row["nativeProject"]=codex_projects.ensure(folder,thread)
-                    except Exception as error:
-                        result["groupError"]=str(error)
-                return result
-            return out.read_text("utf8")
+        sid=d.get("resume")
+        bind=d.get("bind")
+        origin=d.get("migrationSource")
+        resume=None
+        native=None
+        folder=None
+        if sid:
+            if not desktop.UUID.fullmatch(sid[-36:]):
+                raise ValueError("无效的 Codex 会话")
+            path=next((f for f in (HOME/"sessions").rglob("rollout-*.jsonl") if f.stem==sid),None)
+            if not path:
+                raise ValueError("未找到对应的 Codex 会话")
+            resume=sid[-36:]
+        if bind and origin:
+            folder=migration_folder(origin)
+            native=codex_projects.ensure(folder,resume)
+        elif bind and not resume:
+            root=DATA.resolve()
+            folder=root/"codex-projects"/str(uuid.UUID(d["project"]))
+            if not folder.resolve().is_relative_to(root):
+                raise ValueError("工作目录无效")
+            folder.mkdir(parents=True,exist_ok=True)
+            native=codex_projects.ensure(folder,name=(d.get("projectName") or "")[:100])
+        thread,text=codex_chat.run(prompt,folder,resume=resume,
+            project=native["id"] if native else None,request=d.get("request"),
+            title=d.get("title"),ephemeral=not (bind or resume))
+        if not bind:
+            return text
+        result=dict(text=text)
+        if resume:
+            if native:
+                result["nativeProject"]=native
+            return result
+        row=next((r for r in sessions() if r["session"]==thread),None)
+        if row:
+            row.update(active=True,cursor=sessions(row["id"],tail=True)["cursor"])
+            if native:
+                row["nativeProject"]=dict(native,thread=thread)
+                if origin and not d.get("batch"):
+                    row["nativeProject"]["openRequested"]=codex_projects.open_workspace(folder)
+        result["source"]=row
+        return result
     base = ENDPOINTS[d["provider"]]
     body = dict(model=d["model"],messages=d["messages"])
     req = urllib.request.Request(base+"/chat/completions",json.dumps(body).encode(),
@@ -215,6 +213,8 @@ def dispatch(path,d):
                 raise ValueError("其他窗口已修改数据，请复制未保存内容后刷新")
             return d["rev"]+1
     if path=="/sessions": return sessions(d.get("id"),d.get("cursor"),d.get("client","Codex"),d.get("tail",False))
+    if path=="/codex-progress": return codex_chat.status(d["request"])
+    if path=="/codex-project-status": return codex_projects.inspect_thread(d["thread"])
     if path=="/generate": return generate(d)
     if path=="/launch":
         name = d["name"]

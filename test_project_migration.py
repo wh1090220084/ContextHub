@@ -12,14 +12,13 @@ import desktop
 
 calls=[]
 
-def generate(args, **opts):
-    assert Path(opts["cwd"])==folder and "read-only" in args
-    calls.append(opts["input"])
-    Path(args[args.index("-o")+1]).write_text("ok","utf8")
+def generate(prompt,cwd,**opts):
+    assert Path(cwd)==folder and opts['project']=='test'
+    calls.append(prompt.encode())
     sid=str(uuid.uuid4())
     (app.HOME/"sessions"/("rollout-"+sid+".jsonl")).write_text(
         json.dumps(dict(type="session_meta",payload=dict(cwd=str(folder))))+"\n","utf8")
-    return SimpleNamespace(returncode=0,stdout=json.dumps(dict(type="thread.started",thread_id=sid)).encode())
+    return sid,'ok'
 
 
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
@@ -43,13 +42,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.on("dialog",lambda d:d.accept())
     server=app.ThreadingHTTPServer(("127.0.0.1",0),app.Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    with patch.object(app.subprocess,"run",generate),patch.object(app.shutil,"which",return_value="codex.cmd"),patch.object(desktop,"discover",return_value={}),patch.object(app.codex_projects,"ensure",side_effect=lambda path,thread=None:dict(name=path.name,cwd=str(path),id="test",thread=thread)):
+    with patch.object(app.codex_projects,"open_workspace",return_value=True) as opened,patch.object(app.codex_chat,"run",generate),patch.object(app.shutil,"which",return_value="codex.cmd"),patch.object(desktop,"discover",return_value={}),patch.object(app.codex_projects,"ensure",side_effect=lambda path,thread=None:dict(name=path.name,cwd=str(path),id="test",thread=thread)):
         page.goto(f"http://127.0.0.1:{server.server_port}/")
         page.wait_for_selector("#startContext")
         for _ in range(2):
             page.evaluate("async path=>{await importClient('WorkBuddy AI');const rows=await api('sessions',{client:'WorkBuddy AI'});await migrateProject(rows.find(r=>r.cwd===path))}",str(folder))
             assert page.evaluate("p.name==='mdnice'&&p.tasks.length===2&&p.tasks.every(a=>a.codex[a.codexDestination].nativeProject.id==='test')")
         assert len(calls)==2 and not any(b'test2' in text for text in calls)
+        assert opened.call_count==2
+        opened.assert_called_with(folder.resolve())
     browser.close()
     server.shutdown()
     print("PASS project migration")

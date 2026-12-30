@@ -11,6 +11,35 @@ document.addEventListener('hub:deliveryIssue',async e=>{
  emit('saved:'+request,{ok:true})
 })
 const isCodexChat=name=>name==='Codex CLI'||name==='ChatGPT'
+const codexStatus=new WeakMap()
+function trackCodex(target,request){
+ const start=Date.now(),run={}
+ codexStatus.set(target,run)
+ let reading=false,confirmed=false,latest=''
+ const tick=async()=>{
+  if(codexStatus.get(target)!==run)return
+  const elapsed=Math.floor((Date.now()-start)/1000)
+  run.label=(confirmed?'Codex 已接收':'正在等待 Codex')+' · '+elapsed+' 秒'+(latest?' · '+latest:'')
+  if(target===t&&isCodexChat(t.platform))renderChannel()
+  if(reading)return
+  reading=true
+  try{
+   const page=await api('codex-progress',{request})
+   if(page.confirmed){
+    confirmed=true
+    latest=page.latest.replace(/\s+/g,' ').slice(-120)
+   }
+  }catch{ /* A progress read must never retry the send. */ }
+  finally{reading=false}
+ }
+ const timer=setInterval(tick,1000)
+ tick()
+ return problem=>{
+  clearInterval(timer)
+  if(problem)codexStatus.set(target,{label:problem})
+  else codexStatus.delete(target)
+ }
+}
 function codexTarget(task){
  const sources=localSources(task).filter(s=>clientOf(s)==='Codex')
  if(!sources.length)return null
@@ -31,16 +60,21 @@ async function sendCodexChat(target,q,plan,transfer=null){
  if(plan.over)return $('#budget').click()
  busy=true;update()
  if(source)running.add(source)
+ let stop,problem
  try{
   project.localCodexId??=crypto.randomUUID()
   const context=await digest(JSON.stringify([background(),target.policy||{},target.factEdits||{}]))
   const through=target.messages.length+(q?1:0)
   await save()
   if(t!==target||target.platform!==name||source!==codexTarget(target)||input.value.trim()!==q)throw Error('任务已变更，请重新发送')
-  const migrationSource=!source&&target.migrationSource?target.codex?.[target.migrationSource]:null
+  const origin=target.codex?.[target.migrationSource]
+  const migrationSource=!source||origin?.active&&sameFolder(source.cwd,origin.cwd)?origin:null
   if(target.migrationSource&&!source&&!migrationSource?.active)throw Error('迁移来源已暂停或解除，请核对原项目')
-  const result=await api('generate',{provider:'Codex',bind:true,project:project.localCodexId,resume:source?.id,prompt:plan.prompt,migrationSource})
+  const request=crypto.randomUUID()
+  stop=trackCodex(target,request)
+  const result=await api('generate',{provider:'Codex',bind:true,request,title:target.name,projectName:project.name,project:project.localCodexId,resume:source?.id,prompt:plan.prompt,migrationSource})
   const binding=source||result.source
+  if(source&&result.nativeProject)source.nativeProject=result.nativeProject
   if(binding&&!source){
    target.codex??={}
    target.codex[binding.id]=binding
@@ -64,8 +98,8 @@ async function sendCodexChat(target,q,plan,transfer=null){
   }
   if(!binding)toast('已收取回答，但未识别到会话编号，请从客户端会话关联')
   else if(result.groupError)toast('已保留会话，未确认归组，请从同步管理再次归组')
- }catch(e){toast(e.message)}
- finally{if(source)running.delete(source);busy=false;render()}
+ }catch(e){problem=e.message;toast(problem)}
+ finally{stop?.(problem);if(source)running.delete(source);busy=false;render()}
 }
 document.addEventListener('hub:verifyDelivery',e=>{
  const {id,name,request}=JSON.parse(e.detail)
@@ -108,7 +142,8 @@ function renderChannel(){
  }else if(isCodexChat(name)){
   const source=codexTarget(t)
   label=source===undefined?'会话已暂停或有多个目标，请在同步管理选择':source?'续聊 · '+source.name+(source.nativeProject?' · 原生项目 '+source.nativeProject.name:''):t.migrationSource?'首次发送将在原目录创建 Codex 会话':'新项目 · 首次发送自动建立本机 Codex 会话'
-  $('#hint').textContent='本机 Codex CLI · 只读执行'
+  $('#hint').textContent='Codex App Server · 只读执行'
+  if(codexStatus.has(t))label=codexStatus.get(t).label
   $('#send').disabled=busy||source===undefined
  }else if(name.endsWith(' API')){
   label=keys[provider()]?'本页已配置密钥':'发送前需配置 API 密钥'

@@ -56,7 +56,7 @@ async function migrateProject(row){
  const fresh=items.filter(x=>!x.skip&&!x.existing)
  if(!confirm('将 '+row.cwd+' 迁移至 Codex 原生项目。\n共 '+items.length+' 个会话，新增 '+fresh.length+' 个，跳过 '+items.filter(x=>x.skip).length+' 个。已有同目录会话仅核对归属。新增会话会发送对应的完整历史文字，使用 Codex 额度。继续吗？'))return
  busy=true;update()
- let created=0,linked=0
+ let created=0,linked=0,hidden=0
  try{
   const native=await api('open-project',{source:row})
   pr.migrationDir=native.cwd
@@ -66,6 +66,8 @@ async function migrateProject(row){
    if(skip)continue
    if(existing){
     existing.nativeProject=await api('open-project',{source:src,thread:existing.session})
+    if(existing.nativeProject.listed===false)hidden++
+    a.migrationSource=src.id
     linked++;await save();continue
    }
    const {messages,cursor}=await api('sessions',{client:src.client,id:src.id})
@@ -83,7 +85,7 @@ async function migrateProject(row){
    dest.platform='Codex CLI'
    dest.migrationPending=true
    await save()
-   const res=await api('generate',{provider:'Codex',bind:true,project:pr.localCodexId,migrationSource:src,prompt:plan.prompt})
+   const res=await api('generate',{provider:'Codex',bind:true,batch:true,title:dest.name,project:pr.localCodexId,migrationSource:src,prompt:plan.prompt})
    if(!res.source)throw Error('未识别新会话，已停止自动重发，请核对 Codex')
    dest.codex[res.source.id]=res.source
    dest.codexDestination=res.source.id
@@ -94,9 +96,11 @@ async function migrateProject(row){
    if(res.groupError)throw Error('会话已保存，归组未确认，请再次核对项目')
    created++
   }
+  const opened=await api('open-project',{source:row,desktop:true})
   dialog.close()
   if(pr.tasks.length)await select(state.projects.indexOf(pr),0)
-  toast('Codex 原生项目 '+native.name+' · 新增 '+created+' · 已核对 '+linked)
+  const status=hidden?hidden+' 条原会话未出现在默认列表':opened.openRequested?'已请求桌面端打开，侧栏未验证':'桌面端打开失败'
+  toast('本机项目 '+native.name+' · 新增 '+created+' · 核对 '+linked+' · '+status)
  }finally{busy=false;render()}
 }
 $('#import').onclick=()=>importClient(t.platform===qwenDesktop?qwenDesktop:'Codex')
@@ -209,6 +213,15 @@ $('#sync').onclick=()=>{
      await openWeb({name:key,id:source.id,url:source.url,sync:true,anchor:source.anchor})
      dialog.close()
     })
+    if(!web&&source.active&&clientOf(source)==='Codex'&&source.nativeProject&&source.session){
+     const note=document.createElement('small')
+     note.textContent='正在核对 Codex 项目归属…'
+     card.append(note)
+     api('codex-project-status',{thread:source.session}).then(info=>{
+      note.textContent=info.name+' · '+(info.listed===false?'默认列表未显示':info.listed?'默认列表可查，侧栏未验证':'侧栏未验证')+(info.cwdMatches===false?' · 工作目录有差异':'')
+     }).catch(()=>{note.textContent='未能核对 Codex 项目归属'})
+     if(/^[0-9a-f-]{36}$/.test(source.session))action('打开原会话',()=>{location.href='codex://threads/'+source.session})
+    }
     if(!web&&source.active)action('立即同步',()=>pullCodex(t,source))
     if(!web&&(source.client?.startsWith('WorkBuddy')||source.client===qwenDesktop))action('打开客户端',()=>api('launch',{name:source.client}))
     if(!web&&buddy(source.client)&&source.cwd&&source.active)action('迁移或核对 Codex 项目',()=>migrateProject(source))

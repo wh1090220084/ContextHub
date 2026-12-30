@@ -99,7 +99,7 @@ def serve(data,owner):
             if method=="initialize":
                 version=params.get("protocolVersion")
                 result=dict(protocolVersion=version if version in VERSIONS else VERSION,
-                    capabilities={"tools":{}},serverInfo={"name":"ContextHub","version":"1.1.0"})
+                    capabilities={"tools":{}},serverInfo={"name":"ContextHub","version":"1.2.0"})
             elif method=="ping":result={}
             elif method=="tools/list":result=dict(tools=TOOLS)
             elif method=="tools/call":
@@ -118,7 +118,7 @@ def serve(data,owner):
 
 
 async def protocol(rpc,method,params):
-    init=await rpc(1,"initialize",dict(protocolVersion=VERSION,capabilities={},clientInfo=dict(name="ContextHub",version="1.1.0")))
+    init=await rpc(1,"initialize",dict(protocolVersion=VERSION,capabilities={},clientInfo=dict(name="ContextHub",version="1.2.0")))
     if init.get("protocolVersion") not in VERSIONS or "tools" not in init.get("capabilities",{}):
         raise ValueError("服务未声明兼容版本或工具能力")
     await rpc(None,"notifications/initialized",{})

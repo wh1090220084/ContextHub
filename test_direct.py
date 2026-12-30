@@ -23,18 +23,22 @@ def append(path,*items):
             f.write(json.dumps(item)+'\n')
 
 
-def codex(args,**kwargs):
-    assert '--json' in args and 'read-only' in args
-    assert Path(kwargs['cwd']).parent.name=='codex-projects'
-    assert not calls or args[-3:]==['resume',sid,'-']
-    prompt=kwargs['input'].decode()
+def codex(prompt,cwd,**kwargs):
+    assert kwargs['resume'] or Path(cwd).parent.name=='codex-projects'
+    assert not calls or kwargs['resume']==sid
     calls.append(prompt)
     answer='CLI reply '+str(len(calls))
-    Path(args[args.index('-o')+1]).write_text(answer,'utf8')
-    append(app.HOME/'sessions'/('rollout-'+sid+'.jsonl'),
-        dict(type='event_msg',payload=dict(type='user_message',message=prompt)),
-        dict(type='event_msg',payload=dict(type='agent_message',message=answer)))
-    return SimpleNamespace(returncode=0,stdout=json.dumps(dict(type='thread.started',thread_id=sid)).encode())
+
+    path=app.HOME/'sessions'/('rollout-'+sid+'.jsonl')
+    append(path,dict(type='event_msg',payload=dict(type='user_message',message=prompt)))
+    if len(calls)==2:
+        append(path,dict(type='event_msg',payload=dict(type='agent_message',message='checking the preview')))
+        with app.codex_chat.reserve(kwargs['request'],sid):
+            app.codex_chat._active[kwargs['request']]=dict(confirmed=True,latest='checking the preview')
+            time.sleep(5)
+        append(path,dict(type='event_msg',payload=dict(type='agent_message',message='::browser-complete{}')))
+    append(path,dict(type='event_msg',payload=dict(type='agent_message',message=answer)))
+    return sid,answer
 
 
 sessions={}
@@ -82,13 +86,15 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
     server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    with patch.object(app.subprocess,'run',codex),patch.object(app.shutil,'which',return_value='codex.cmd'),patch.object(desktop,'discover',return_value={}),patch.object(workbuddy,'control',fake_window):
+    with patch.object(app.codex_projects,'ensure',return_value=dict(id='test',name='test')),patch.object(app.codex_chat,'run',codex),patch.object(desktop,'discover',return_value={}),patch.object(workbuddy,'control',fake_window):
         page.goto(f'http://127.0.0.1:{server.server_port}/')
         page.wait_for_selector('#startContext')
         for i,name in enumerate(['ChatGPT','Codex CLI','WorkBuddy AI','WorkBuddy','WorkBuddy AI']):
             page.select_option('#platform',name)
             page.fill('#input','Question'+str(i))
             page.click('#send')
+            if i==1:
+                expect(page.locator('#channelStatus')).to_contain_text('checking the preview',timeout=4800)
             if i==2:
                 expect(page.locator('#buddyOpen')).to_be_visible()
                 assert page.evaluate("!!t.wbRequest?.session")

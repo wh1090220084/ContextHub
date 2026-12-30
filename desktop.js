@@ -20,6 +20,10 @@ async function desktopMessages(target,source,rows){
    }
   }
   if(m.role==='user'){
+   if(source.received&&target.codexEcho?.id===source.id){
+    delete target.codexEcho
+    source.received=false
+   }
    const ticket=target.outgoing?.[clientOf(source)]
    if(ticket&&(!ticket.id||ticket.id===source.id)&&ticket.expires>Date.now()&&await nativeHash(m.text)===ticket.hash){
     delete target.outgoing[clientOf(source)]
@@ -30,10 +34,14 @@ async function desktopMessages(target,source,rows){
     continue
    }
   }
+  if(m.role==='assistant'&&clientOf(source)==='Codex'&&m.text.startsWith('::browser-complete{'))continue
   if(m.role==='assistant'&&source.received){
-   if(target.codexEcho?.id===source.id&&target.codexEcho.expires>Date.now()&&target.codexEcho.text.trim()===m.text.trim()){
-    delete target.codexEcho
-    source.received=false
+   if(target.codexEcho?.id===source.id&&target.codexEcho.expires>Date.now()){
+    // The CLI already saved the final answer. Intermediate updates belong to the live status.
+    if(target.codexEcho.text.trim()===m.text.trim()){
+     delete target.codexEcho
+     source.received=false
+    }
     continue
    }
    const transfer=target.transfers?.find(x=>x.id===source.transferId)
