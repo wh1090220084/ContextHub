@@ -32,7 +32,7 @@ async function start(){
  const clean=s=>s.replace(/\s+/g,'')
  function fill(){
   if(!job.prompt||location.pathname!==(job.url?new URL(job.url).pathname:path))return false
-  const candidates=[...document.querySelectorAll(editors)].filter(e=>visible(e)&&!e.disabled&&!e.readOnly&&(e.isContentEditable||e instanceof HTMLTextAreaElement))
+  const candidates=job.name==='Gemini'?[geminiInput(visible)].filter(Boolean):[...document.querySelectorAll(editors)].filter(e=>visible(e)&&!e.disabled&&!e.readOnly&&(e.isContentEditable||e instanceof HTMLTextAreaElement))
   const el=candidates[0]
   if(!el)return false
   if(job.name==='Qwen'&&candidates.length!==1)return false
@@ -100,6 +100,7 @@ async function start(){
   return true
  }
  $('#fill').hidden=!job.prompt
+ if(job.name==='Gemini'&&job.direct)$('#fill').hidden=true
  $('#fill').onclick=()=>{if(!fill())say('未找到新对话输入框，请确认登录状态。')}
  function latest(){
   const nodes=[...document.querySelectorAll(answers)].filter(visible)
@@ -147,6 +148,11 @@ async function start(){
  }
  if(!job.prompt){say(job.sync?'等待关联会话中的新消息…':'回答完成后，点击提取回答。');return}
  say('正在等待新对话输入框…')
+ if(job.name==='Gemini'&&job.direct){
+  try{await geminiDeliver(job,send,say,visible)}
+  catch(e){issue(e.message||'Gemini 发送失败，请核对网页')}
+  return
+ }
  if(job.name==='Qwen'){
   await new Promise(resolve=>setTimeout(resolve,1400))
   if(job.direct&&job.project&&!job.url&&!Array.from(document.querySelectorAll(editors)).some(e=>visible(e)&&read(e).trim())){

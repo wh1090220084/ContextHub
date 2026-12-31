@@ -5,6 +5,7 @@ async function fingerprint(role,text){
 }
 
 function visibleMessages(name,visible){
+ if(name==='Gemini'&&!document.querySelector('user-query'))return geminiRows(visible)
  const [users,answers]={
   'ChatGPT Web':['[data-message-author-role="user"]','[data-message-author-role="assistant"]'],
   Gemini:['user-query','model-response'],
@@ -42,7 +43,12 @@ function watchConversation(job,send,say,visible){
   if(!known&&!/^\/(app|chat|c)\/[A-Za-z0-9_-]+\/?$/.test(location.pathname))return
   const streaming=[...document.querySelectorAll('[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label*="停止生成"],.result-streaming,[data-is-streaming="true"],.chat-prompt-stop-button,button[aria-label="停止"]')].find(visible)
   if(streaming&&visible(streaming)){since=Date.now();return}
+  if(job.name==='Gemini'&&geminiControls(/停止回答|Stop response|Stop generating/i,visible).length){since=Date.now();return}
   const rows=visibleMessages(job.name,visible)
+  if(job.name==='Gemini'&&job.echo&&rows.at(-1)?.role!=='assistant'){
+   say('等待 Gemini 完整回答 · 已识别 '+rows.length+' 条消息')
+   return
+  }
   if(!rows.length)return
   const signature=JSON.stringify(rows)
   if(previous!==signature){previous=signature;since=Date.now();return}
@@ -55,14 +61,16 @@ function watchConversation(job,send,say,visible){
    if(job.anchor){
     const [index,hash]=job.anchor.split(':')
     const matches=hashes.flatMap((h,i)=>h===hash?[i]:[])
-    if(hashes[+index]===hash)start=+index+1
+    const prior=rows[+index]
+    if(hashes[+index]===hash||prior?.originalText&&await fingerprint(prior.role,prior.originalText)===hash)start=+index+1
     else if(matches.length===1)start=matches[0]+1
     else {say('未能确认上次同步的位置，请加载历史记录后重试。');return}
    }
    if(job.echo){
     const echo=hashes.indexOf(job.echo,start)
     if(echo===-1){say('等待识别发送的原文。若网页折叠或改写了内容，请展开或手动录入。');return}
-    if(job.name==='Qwen'&&hashes.indexOf(job.echo,echo+1)!==-1){say('多条提问相同，无法确定本轮。');return}
+    if(['Qwen','Gemini'].includes(job.name)&&hashes.indexOf(job.echo,echo+1)!==-1){say('多条提问相同，无法确定本轮。');return}
+    if(job.name==='Gemini'&&rows[echo+1]?.role!=='assistant'){say('等待本轮回答完成…');return}
     if(!known||job.recover)start=echo
     rows[echo]={echo:true}
    }else if(!job.anchor)return

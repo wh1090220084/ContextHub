@@ -62,7 +62,7 @@ def server(timeout=45):
         raise ValueError("本机 Codex 项目接口不可用")
     try:
         rpc.events=events
-        rpc("initialize",clientInfo=dict(name="ContextHub",version="1.2.0"),
+        rpc("initialize",clientInfo=dict(name="ContextHub",version="1.2.1"),
             capabilities=dict(experimentalApi=True))
         rpc("initialized")
         yield rpc

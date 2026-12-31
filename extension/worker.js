@@ -28,9 +28,12 @@ async function handle(m,s){
  if(m.action==='issue'&&job.sync){
   return chrome.tabs.sendMessage(job.from,{action:'deliveryIssue',name:job.name,id:job.id,problem:m.problem,request:crypto.randomUUID()})
  }
+ if(m.action==='verifyUpload'&&job.name==='Gemini'&&job.sync&&job.prompt&&Date.now()<job.expires){
+  return chrome.tabs.sendMessage(job.from,{action:'verifyDelivery',name:job.name,id:job.id,request:crypto.randomUUID()})
+ }
  if(m.action==='get'){
   const current=new URL(s.url)
-  const returning=job.name==='Qwen'&&!job.url&&job.echo&&!job.prompt&&valid(job.name,current.origin+current.pathname)
+  const returning=['Gemini','Qwen'].includes(job.name)&&!job.url&&job.echo&&!job.prompt&&valid(job.name,current.origin+current.pathname)
   if(!returning&&current.pathname!==new URL(job.url||sites[job.name]).pathname)return {}
   if(Date.now()>job.expires)delete job.prompt
   const direct=job.direct&&!!job.prompt&&job.expires-Date.now()>1740000

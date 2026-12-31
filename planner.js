@@ -9,6 +9,9 @@ function updateBudget(){
  $('#budget').textContent=modes[plan.mode]+' · ≈ '+fmt(plan.tokens)+' tokens'
  $('#budget').classList.toggle('over',plan.over)
  $('#budget').title=describePlan(plan)
+ if(t.platform==='Gemini'&&geminiReady&&!t.web?.Gemini?.delivery){
+  $('#hint').textContent=plan.prompt.length>24000?'本轮实际发送超过 24,000 字符时自动上传交接 TXT':'保留本页和目标网页以自动同步'
+ }
  $('#facts').textContent='◇　任务记忆 · '+factsFor(t).filter(f=>!f.hidden).length
  if(/API|CLI/.test(t.platform))$('#hint').textContent=plan.over?'超出预算，点击迁移设置调整':plan.clipped?'最近一条消息仅保留首尾 · 点击预算预览':plan.omitted||plan.skipped.length?'将省略 '+plan.omitted+' 条原文、'+plan.skipped.length+' 个文件 · 点击预算预览':'Ctrl + Enter 发送'
 }

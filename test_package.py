@@ -39,6 +39,8 @@ def check(app, local, portable):
         api("save",state={"projects":[{"name":"包装测试"}]},rev=0)
         assert api("state")["rev"]==1 and (data/"hub.db").exists()
         ext = Path(api("extension-path"))
+        for group in json.loads((ext/"manifest.json").read_text("utf8"))["content_scripts"]:
+            assert all((ext/script).is_file() for script in group["js"])
         assert (ext.parent/"assets"/"ContextHub.ico").is_file()
         assert http.open(url+"/assets/context-hub.svg").read().startswith(b"<svg")
         for icon in json.loads((ext/"manifest.json").read_text("utf8"))["icons"].values():

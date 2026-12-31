@@ -114,7 +114,7 @@ async function discoverChannels(){
 function renderChannel(){
  const name=t.platform,web=['Gemini','Qwen','ChatGPT Web'].includes(name)
  const source=t.web?.[name],pending=name===qwenDesktop?t.qwenRequest:source?.delivery
- const direct=web&&canFill()&&directExtension&&(name!=='Qwen'||qwenReady)
+ const direct=web&&canFill()&&directExtension&&(name!=='Gemini'||geminiReady)&&(name!=='Qwen'||qwenReady)
  const channel=channels[name]
  $('#channelManual').hidden=!web&&name!=='ChatGPT'&&name!==qwenDesktop
  $('#channelManual').disabled=!!pending||busy
@@ -125,7 +125,7 @@ function renderChannel(){
  $('#webRelease').disabled=busy
  let label=''
  if(web){
-  label=linked?'重新加载 0.5.2 扩展以启用后台发送':'连接 Chrome 扩展即可直接发送'
+  label=linked?'重新加载 0.5.3 扩展以启用后台发送':'连接 Chrome 扩展即可直接发送'
   $('#hint').textContent=direct?'保留本页和目标网页以自动同步':'点击发送查看扩展设置'
   if(pending)label=pending.problem||(pending.confirmed?'已确认发送 · 等待网页回复':'正在后台发送 · 请保留目标标签页')
   else if(direct){
@@ -172,7 +172,7 @@ $('#webRelease').onclick=async()=>{
 async function deliverWeb(target,name,q,full,transfer=null){
  const source=target.web?.[name]
  if(busy||failed||source?.delivery)return
- if(name==='Qwen'&&!qwenReady)return $('#extension').click()
+ if(name==='Gemini'&&!geminiReady||name==='Qwen'&&!qwenReady)return $('#extension').click()
  if(source&&!source.active)return toast('请先恢复网页同步，或解除关联')
  busy=true;update()
  try{
