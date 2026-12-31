@@ -1,4 +1,3 @@
-#collab{margin-top:9px;color:var(--ink);font-weight:600;background:#e2efeb}
 #studio{width:min(1120px,96vw);padding:0;max-height:94dvh;border-radius:20px}
 #studio[open]{display:flex;flex-direction:column}
 .studioHead,.labbar,#stageTabs,.jobActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

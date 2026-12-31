@@ -48,7 +48,8 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     def mock_model(data):
         assert data["resume"]==log.stem and "original codex" not in data["prompt"]
         append(log,event("user",data["prompt"]),event("agent","codex completed"))
-        return "codex completed"
+        assert data["bind"] and "buddy completed" in data["prompt"]
+        return {"text":"codex completed"}
     with patch.object(app.codex_chat,'run',return_value=(uid,'ok')) as run:
         assert app.generate(dict(provider='Codex',prompt='test',resume=log.stem))=='ok'
         assert run.call_args.kwargs['resume']==uid
@@ -105,9 +106,11 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     page.uncheck('#newtask')
     done()
     page.fill('#input','original thread request')
-    page.get_by_text('续聊此会话 ↗',exact=True).click()
-    assert 'buddy completed' in page.input_value('#resumeText')
-    done()
+    page.get_by_text('设为发送目标',exact=True).click()
+    expect(page.locator('#platform')).to_have_value('Codex CLI')
+    expect(page.locator('#input')).to_have_value('original thread request')
+    expect(page.locator('article')).to_have_count(7)
+    click('#send')
     page.get_by_text('codex completed',exact=True).wait_for()
     expect(page.locator('article')).to_have_count(9)
     page.reload()

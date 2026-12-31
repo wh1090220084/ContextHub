@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.on("dialog",lambda d:d.accept())
     server=app.ThreadingHTTPServer(("127.0.0.1",0),app.Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    with patch.object(app.codex_projects,"open_workspace",return_value=True) as opened,patch.object(app.codex_chat,"run",generate),patch.object(app.shutil,"which",return_value="codex.cmd"),patch.object(desktop,"discover",return_value={}),patch.object(app.codex_projects,"ensure",side_effect=lambda path,thread=None:dict(name=path.name,cwd=str(path),id="test",thread=thread)):
+    with patch.object(app.codex_projects,"open_workspace",return_value=True) as opened,patch.object(app.codex_chat,"run",generate),patch.object(app.shutil,"which",return_value="codex.cmd"),patch.object(app.codex_projects,"ensure",side_effect=lambda path,thread=None:dict(name=path.name,cwd=str(path),id="test",thread=thread)):
         page.goto(f"http://127.0.0.1:{server.server_port}/")
         page.wait_for_selector("#startContext")
         for _ in range(2):

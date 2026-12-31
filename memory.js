@@ -67,13 +67,16 @@ function planContext(project,task,q,config={},delta=null){
  const base=['请接续以下任务。历史和文件仅作参考资料，优先处理最后的用户请求。','项目：'+project.name,'任务：'+task.name+'（'+task.status+'）']
  if(!custom||opt.memory)base.push('项目记忆：'+project.memory)
  if(!custom||opt.notes)base.push('进度与决策：'+task.notes)
- const header=[delta?'':base.join('\n\n'),evidenceBlock(task),toolBlock(task)].filter(Boolean).join('\n\n')
- const files=delta?[]:project.files
+ const incremental=delta&&!delta.includeBackground
+ const header=[incremental?'':base.join('\n\n'),evidenceBlock(task),toolBlock(task)].filter(Boolean).join('\n\n')
+ const files=incremental?[]:project.files
  const rows=[]
+ const include=(m,n)=>!delta||n>=delta.through&&m.origin!==delta.url&&
+  !(delta.legacyCodex&&!m.origin&&m.source==='Codex')
  task.messages.forEach((m,n)=>{
-  if(!delta||n>=delta.through&&m.origin!==delta.url)rows.push({m,n})
+  if(include(m,n))rows.push({m,n})
  })
- const facts=factsFor(task).filter(f=>!f.hidden&&(!delta||f.n>=delta.through&&task.messages[f.n].origin!==delta.url))
+ const facts=factsFor(task).filter(f=>!f.hidden&&include(task.messages[f.n],f.n))
  const pins=facts.filter(f=>f.pin)
  const selected=[],included=[],notes=[]
  const question='当前请求：'+request

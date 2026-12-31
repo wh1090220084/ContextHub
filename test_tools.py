@@ -79,6 +79,7 @@ with tempfile.TemporaryDirectory() as tmp:
     page.wait_for_selector('#startImport')
     click=page.click
     choose=lambda s:page.get_by_text(s,exact=True).click()
+    click('#advanced summary')
     click('#toolbox')
     stats=page.locator('.toolCard').filter(has_text='text_stats')
     stats.get_by_text('授权本项目').click()

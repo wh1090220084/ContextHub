@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     page.goto(f'http://127.0.0.1:{server.server_port}/')
     page.wait_for_selector('#startImport')
     click=page.click
+    click('#advanced summary')
     click('#knowledge')
     expect(page.locator('.kbDoc')).to_have_count(4)
     page.set_input_files('#kbFiles',dict(name='more.txt',mimeType='text/plain',buffer=b'experiment.txt comparison'))

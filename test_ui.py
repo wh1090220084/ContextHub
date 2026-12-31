@@ -19,6 +19,23 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.goto(f'http://127.0.0.1:{server.server_port}/')
     click=page.click
     page.wait_for_selector('#startContext')
+    advanced=page.locator('#advanced summary')
+    items=page.locator('#advanced > button')
+    assert items.evaluate_all('els=>els.map(el=>el.id)')==['collab','agents','knowledge','toolbox']
+    assert page.locator('#advanced > button:visible').count()==0
+    advanced.press('Enter')
+    assert page.locator('#advanced > button:visible').count()==4
+    page.reload()
+    page.wait_for_selector('#startContext')
+    assert items.last.is_visible()
+    page.set_viewport_size(dict(width=390,height=680))
+    click('#menu')
+    assert items.last.is_visible()
+    assert page.evaluate("document.querySelector('aside').scrollWidth<=document.querySelector('aside').clientWidth")
+    advanced.press('Space')
+    assert items.first.is_hidden()
+    click('#menu')
+    page.set_viewport_size(dict(width=1280,height=800))
     click('#context')
     page.fill('#memory','research')
     page.set_input_files('#files',dict(name='demo.txt',mimeType='text/plain',buffer=b'abc123'))

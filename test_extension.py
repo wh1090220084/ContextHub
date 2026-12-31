@@ -110,6 +110,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     second.value.get_by_text('已填入',exact=False).wait_for()
     assert second.value.url.endswith('/app/thread1')
     print('Auto archive, isolation and resume PASS')
+    hub.click('#advanced summary')
     hub.click('#collab')
     hub.fill('#sharedQ','compare me')
     for name in ['Gemini','ChatGPT Web']:

@@ -101,16 +101,14 @@ function renderClients(){
  const name=t.platform
  $('#lastReply').hidden=!t.lastReply
  $('#railName').textContent=name
- $('#railFiles').textContent=(p.root?'浏览项目文件':'关联本地目录')+'　↗'
  $('#railMemory').textContent='共享资料 · '+p.files.length+' 个文件'
  const entries=localSources(t)
  const sources=$('#connections')
  sources.replaceChildren()
- const linkedClients=entries.filter(s=>clientOf(s)===defaultClient()&&s.active)
  $('#railInfo').textContent=buddy(name)?'通过本机 '+name+' 发送，回答从本地会话记录读取。':
  isCodexChat(name)?'通过本机 Codex CLI 只读执行，优先续聊已关联的 Codex 会话。':
- name.endsWith(' API')?'通过 API 发送，使用服务商额度。':directExtension?'网页后台发送 · 自动归档':'请连接新版 Chrome 扩展'
- $('#openClient').hidden=!(buddy(name)||name==='ChatGPT')
+ name===qwenDesktop?'使用本机 Qwen 桌面端收发。':name.endsWith(' API')?'通过 API 发送，使用服务商额度。':directExtension?'网页后台发送 · 自动归档':'请连接新版 Chrome 扩展'
+ $('#openClient').hidden=!(buddy(name)||isCodexChat(name))
  for(const source of entries){
   const card=document.createElement('div')
   card.className='connection'
@@ -120,7 +118,7 @@ function renderClients(){
   label.textContent=source.name
   label.title=source.name
   card.append(btn,label)
-  if(clientOf(source)==='Codex'&&source.active)card.append(actionButton('续聊此会话 ↗',()=>resumeCodex(source)))
+  if(clientOf(source)==='Codex'&&source.active)card.append(actionButton('设为发送目标',()=>chooseCodex(source)))
   if(buddy(clientOf(source))&&source.active)card.append(actionButton('续聊 '+clientOf(source)+' ↗',()=>chooseBuddy(source)))
   else if(buddy(clientOf(source)))card.append(actionButton('切换到此平台',()=>{
    platform.value=clientOf(source);platform.onchange()
@@ -134,63 +132,20 @@ function renderClients(){
  }
  if(!sources.children.length)sources.textContent='暂无关联会话'
 }
-async function resumeCodex(source){
- if(busy)throw Error('请等待正在运行的任务结束')
- const target=t,project=p
+async function chooseCodex(source){
+ if(busy||failed||running.has(source))throw Error('请等待当前操作完成')
+ const target=t
  await pullCodex(target,source)
  if(target!==t||!source.active||target.codex?.[source.id]!==source)return
  if(problems.has(source))throw Error(problems.get(source))
- const before=target.messages.length
- const cfg=target.policy||{}
- const question=input.value.trim()
- const others=[],factEdits={}
- const edits=Object.entries(target.factEdits||{})
- target.messages.forEach((m,n)=>{
-  if(m.origin===source.id||(!m.origin&&m.source==='Codex'&&!source.client))return
-  for(const [key,value] of edits){
-   if(key.startsWith(n+'-'))factEdits[others.length+'-'+key.split('-')[1]]=value
-  }
-  others.push(m)
- })
- const context={...target,messages:others,factEdits}
- // Original turns live in Codex already. Don't copy their full transcript back.
- const plan=planContext(project,context,question,cfg)
- const uuid=source.id.slice(-36)
- if(!/^[0-9a-f-]{36}$/i.test(uuid))throw Error('此记录没有可识别的 Codex 会话 ID')
- modal('在 Codex 原会话续聊','<div class="source"><b>'+esc(source.name)+'</b><small>'+esc(uuid)+'</small></div><p>通过本机 CLI 只读续聊，将写入原会话并使用账号额度。请先确认该会话没有正在执行的任务。保留项目资料及其他来源消息，原会话已有的消息不重复传入。</p><small>'+describePlan(plan)+'</small><textarea id="resumeText" rows="9" readonly></textarea>','确认续聊',async()=>{
-  if(plan.over)throw Error('请调整迁移预算')
-  if(busy||target.messages.length!==before)throw Error('任务状态已变更，请重新预览')
-  busy=true;update()
-  dialog.close()
-  run().catch(err=>toast(err.message))
-  async function run(){
-  try{
-   await rememberDelivery(target,'Codex',plan.prompt,source.id)
-   if(question)target.messages.push({role:'user',text:question,source:'Codex',origin:source.id})
-   target.pending='Codex'
-   await save()
-   if(target===t)render()
-   const result=await api('generate',{provider:'Codex',resume:source.id,prompt:plan.prompt})
-   await pullCodex(target,source)
-   const logged=target.messages.slice(before).some(m=>m.origin===source.id&&m.role==='assistant'&&m.text.trim()===result.trim())
-   if(!logged){
-    // Only show fallback output. The session cursor owns durable import.
-    target.lastReply=result
-    await save()
-    toast('CLI 已返回，等待原会话同步。可在概览中查看临时回复。')
-   }
-  }finally{busy=false;render()}
-  }
-  return false
- })
- $('#resumeText').value=plan.prompt
- wideDialog()
+ target.codexDestination=source.id
+ target.platform='Codex CLI'
+ dialog.close()
+ render()
+ await save()
+ input.focus()
 }
 
-$('#linkClient').onclick=()=>importClient(defaultClient(),true)
-$('#railFiles').onclick=()=>$('#library').click()
-$('#railMemory').onclick=()=>$('#context').click()
-$('#railBudget').onclick=()=>$('#budget').click()
 $('#openClient').onclick=()=>api('launch',{name:t.platform})
 $('#menu').onclick=()=>document.body.classList.toggle('flipNav')
 $('#toggleRail').onclick=()=>document.body.classList.toggle('flipRail')

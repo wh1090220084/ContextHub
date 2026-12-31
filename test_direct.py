@@ -86,10 +86,14 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
     server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    with patch.object(app.codex_projects,'ensure',return_value=dict(id='test',name='test')),patch.object(app.codex_chat,'run',codex),patch.object(desktop,'discover',return_value={}),patch.object(workbuddy,'control',fake_window):
+    with patch.object(app.codex_projects,'ensure',return_value=dict(id='test',name='test')),patch.object(app.codex_chat,'run',codex),patch.object(workbuddy,'control',fake_window):
         page.goto(f'http://127.0.0.1:{server.server_port}/')
         page.wait_for_selector('#startContext')
-        for i,name in enumerate(['ChatGPT','Codex CLI','WorkBuddy AI','WorkBuddy','WorkBuddy AI']):
+        assert page.locator('#platform option[value="ChatGPT"]').count()==0
+        page.evaluate("async()=>{t.platform='ChatGPT';await save()}")
+        page.reload()
+        expect(page.locator('#platform')).to_have_value('Codex CLI')
+        for i,name in enumerate(['Codex CLI','Codex CLI','WorkBuddy AI','WorkBuddy','WorkBuddy AI']):
             page.select_option('#platform',name)
             page.fill('#input','Question'+str(i))
             page.click('#send')

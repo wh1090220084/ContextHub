@@ -45,6 +45,7 @@ $('#agents').onclick=async()=>{
  if(task!==t||nonce!==session)return
  const local=catalog[0],roles=project.agents
  const routes=[...platform.options].map(o=>o.value)
+ if(roles.some(r=>r.route==='ChatGPT'))routes.push('ChatGPT')
  const byId=id=>roles.find(r=>r.id===id)
  project.agentRatings??={}
  const ratingKey=r=>JSON.stringify([r.roleId||r.id,r.route,r.route.endsWith(' API')?r.model:''])

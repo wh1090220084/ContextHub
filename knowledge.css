@@ -1,4 +1,4 @@
-#knowledge,#pickEvidence{color:var(--ink);font-weight:600}
+#pickEvidence{color:var(--ink);font-weight:600}
 .citation{padding:0 5px;color:#106657;background:#e4f2ec;border-radius:5px;font-size:13px}
 #evidence{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 7px}
 #evidence button{font-size:12px;padding:4px 9px;background:#edf5f1;color:#216758;max-width:155px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}

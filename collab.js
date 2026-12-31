@@ -18,6 +18,7 @@ let viewing=null,chosenStage=0,settingUp=false
 function collabBadge(){
  const active=runList().flatMap(jobList).filter(j=>['running','manual'].includes(statusOf(j)))
  $('#collab').textContent='◇　多模型协作'+(active.length?' · '+active.length:'')
+ $('#advancedCount').textContent=active.length?'协作 '+active.length:''
 }
 function ownerOf(run){
  for(const project of state.projects){

@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             click('#ok')
             page.wait_for_selector('dialog',state='hidden')
         page.fill('#input','Which method?')
+        click('#advanced summary')
         click('#collab')
         choose('OpenAI API')
         assert page.is_disabled('#goRun')

@@ -103,7 +103,7 @@ function openTransfer(){
   if(plan.over)throw Error('超出预算，请更换范围或调整迁移设置')
   const provider=name.split(' ')[0]
   if(name.endsWith(' API')&&(!keys[provider]||!state.models[provider]))throw Error('请先在 API 设置中配置 '+provider+' 的模型与密钥')
-  if(isDirect(name)&&!confirm('将预览内容发送给 '+name+'，可能产生费用。确认继续？'))return false
+  if(channel!=='copy'&&isDirect(name)&&!confirm('将预览内容发送给 '+name+'，可能产生费用。确认继续？'))return false
   const launch=$('#transferLaunch').checked
   const id=crypto.randomUUID()
   source.uid??=crypto.randomUUID()
@@ -187,7 +187,7 @@ function openTransfer(){
   const extra=[...selected].map(i=>items[i]).map(x=>({kind:'result',title:'相关记忆 · '+x.name,time:'本次交接',text:x.f.text}))
   const taskCopy={...source,assists:[...(source.assists||[]),...extra]}
   const plan=planContext(pr,taskCopy,question,{...policy,mode:mode.value})
-  manual.hidden=!buddy(name)&&!isWeb(name)&&name!=='ChatGPT'&&name!==qwenDesktop
+  manual.hidden=!buddy(name)&&!isWeb(name)&&!isCodexChat(name)&&name!==qwenDesktop
   const byHand=!manual.hidden&&$('#transferManual').checked
   const channel=byHand?(isWeb(name)&&linked?'web':'copy'):name===qwenDesktop?'qwenDesktop':buddy(name)?'buddy':isWeb(name)?'webSend':isCodexChat(name)?'codexChat':'direct'
   current={name,question,plan,channel}
@@ -214,17 +214,6 @@ function openTransfer(){
  mode.onchange=target.onchange=$('#nextRequest').oninput=refresh
  const extras=$('#transferExtras')
  extras.append(actionButton('导出任务包',exportPackage),actionButton('调整预算',()=>{dialog.close();$('#budget').click()}))
- extras.append(actionButton('使用原会话交接',async()=>{
-  const name=target.value
-  const web=linked&&source.web?.[name]?.active&&source.web[name].url
-  const local=buddy(name)&&localSources(source).some(s=>s.client===name&&s.active)
-  if(!web&&!local&&name!=='Codex CLI')throw Error('请先关联该平台的会话')
-  if(selected.size||mode.value!==policy.mode)throw Error('原会话使用当前任务迁移设置，请恢复原范围并取消临时记忆')
-  const codex=name==='Codex CLI'?localSources(source).filter(s=>clientOf(s)==='Codex'&&s.active):[]
-  if(name==='Codex CLI'&&codex.length!==1)throw Error('请从任务概览选择要续聊的 Codex 会话')
-  input.value=$('#nextRequest').value;source.platform=name;render();await save();dialog.close()
-  if(codex.length)resumeCodex(codex[0]);else sendCurrent(false)
- }))
  refresh()
 }
 $('#transfer').onclick=openTransfer

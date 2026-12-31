@@ -2,6 +2,11 @@ const $=s=>document.querySelector(s), esc=s=>String(s).replaceAll('&','&amp;').r
 const input=$('#input'), platform=$('#platform'), dialog=$('dialog'), area=$('section')
 let state,rev,p,t,busy=false,timer,submit,queue=Promise.resolve(),failed=false
 const keys={},drafts=new Map()
+const advanced=$('#advanced')
+try{advanced.open=sessionStorage.getItem('contextHub.advanced')==='open'}catch{}
+advanced.ontoggle=()=>{
+ try{sessionStorage.setItem('contextHub.advanced',advanced.open?'open':'closed')}catch{}
+}
 const task=name=>({name,status:'进行中',platform:'Gemini',notes:'',messages:[]})
 const project=(name,title)=>({name,memory:'',files:[],tasks:[task(title)]})
 async function api(url,data={}){
@@ -44,6 +49,8 @@ function select(i,j){
  input.value=drafts.get(t)||'';drafts.delete(t);render();return save()
 }
 function render(){
+ // Older workspaces used ChatGPT as an alias for the local Codex route.
+ if(t.platform==='ChatGPT')t.platform='Codex CLI'
  $('nav').innerHTML=state.projects.map((pr,i)=>'<div class="group"><button data-project="'+i+'">▱　'+esc(pr.name)+'</button><button title="新建任务" data-add="'+i+'">＋</button></div>'+pr.tasks.map((a,j)=>'<button class="task '+(a===t?'active':'')+'" data-i="'+i+'" data-j="'+j+'">'+(a.status==='已完成'?'✓ ':'')+esc(a.name)+'</button>').join('')).join('')
  $('#crumb').innerHTML=esc(p.name)+'　 /　 <b>'+esc(t.name)+'</b>　<span class="pill">'+t.status+'</span>'
  platform.value=t.platform
@@ -178,7 +185,7 @@ async function sendCurrent(manual){
  commit.done=true
  input.value='';render();return save()
  }
- if(!/API|CLI/.test(name)){
+ if(!name.endsWith(' API')){
  let desktopPlan
  modal('交接至 '+name,'<p>'+describePlan(plan)+'。复制后请在目标聊天粘贴发送。</p><textarea id="preview" rows="12" readonly></textarea><label><input id="launch" type="checkbox" checked style="width:auto"> 同时打开目标平台</label>','复制交接内容',async()=>{
  const delivery=desktopPlan?.()||{plan}
@@ -221,12 +228,12 @@ async function sendCurrent(manual){
  }
  return
  }
- if(who!=='Codex'&&!keys[who])return $('#settings').click()
+ if(!keys[who])return $('#settings').click()
  const model=state.models[who],source=model?who+' · '+model:name
  busy=true
  try{
  await commit(source)
- const text=await api('generate',{prompt:who==='Codex'?prompt:'',messages:who==='Codex'?[]:messages,provider:who,key:keys[who],model})
+ const text=await api('generate',{prompt:'',messages,provider:who,key:keys[who],model})
  target.messages.push({role:'assistant',source,text});await save()
  }catch(e){toast(e.message+'。可留空重试。')}
  finally{busy=false;render()}

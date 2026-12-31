@@ -96,6 +96,7 @@ with tempfile.TemporaryDirectory() as folder:
             page.wait_for_selector("#startImport")
             click("#agents")
             page.wait_for_selector("#agentMain")
+        click("#advanced summary")
         open_desk()
         nodes=page.locator(".flowNode")
         nodes.first.drag_to(nodes.nth(1))

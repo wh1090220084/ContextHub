@@ -1,4 +1,3 @@
-#agents{color:var(--ink);font-weight:600}
 aside{overflow-y:auto}aside nav{min-height:96px}
 #agentDesk{width:min(1080px,96vw);height:min(810px,94dvh);max-height:94dvh;padding:0}
 #agentDesk[open]{display:flex;flex-direction:column}

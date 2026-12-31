@@ -93,7 +93,6 @@ async function migrateProject(row){
    dest.messages.push({role:'assistant',source:'Codex',text:res.text,origin:res.source.id})
    delete dest.migrationPending
    await save()
-   if(res.groupError)throw Error('会话已保存，归组未确认，请再次核对项目')
    created++
   }
   const opened=await api('open-project',{source:row,desktop:true})
@@ -226,12 +225,7 @@ $('#sync').onclick=()=>{
     if(!web&&(source.client?.startsWith('WorkBuddy')||source.client===qwenDesktop))action('打开客户端',()=>api('launch',{name:source.client}))
     if(!web&&buddy(source.client)&&source.cwd&&source.active)action('迁移或核对 Codex 项目',()=>migrateProject(source))
     if(!web&&buddy(source.client)&&source.active)action('在原会话续聊',async()=>{dialog.close();await chooseBuddy(source)})
-    if(!web&&(!source.client||source.client==='Codex')&&source.active)action('在原会话续聊',()=>resumeCodex(source))
-    if(!web&&clientOf(source)==='Codex'&&source.active)action('设为发送目标',async()=>{
-     t.codexDestination=source.id
-     if(!isCodexChat(t.platform))t.platform='Codex CLI'
-     dialog.close();render();await save()
-    })
+    if(!web&&clientOf(source)==='Codex'&&source.active)action('设为发送目标',()=>chooseCodex(source))
     action('解除关联',async()=>{
      if(!confirm('解除此来源？本地历史将保留。'))return
      delete t[kind][key];problems.delete(source)
@@ -330,4 +324,4 @@ document.addEventListener('hub:archive',async e=>{
  }catch{reply({error:'保存失败，请保留原会话'})}
 })
 emit('ping')
-init().then(()=>{pollCodex();setInterval(pollCodex,15000);resumeBuddy();resumeQwen();discoverChannels();setInterval(discoverChannels,60000)})
+init().then(()=>{pollCodex();setInterval(pollCodex,15000);resumeBuddy();resumeQwen()})

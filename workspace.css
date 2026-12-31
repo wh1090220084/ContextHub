@@ -7,6 +7,19 @@ aside>button{font-size:13px;padding:8px 12px}
 .brand small{margin-left:auto}
 #add{box-shadow:0 3px 8px #16534014}
 #library{color:inherit}
+#advanced{flex:none;font-size:13px}
+#advanced summary{display:flex;align-items:center;gap:12px;padding:8px 13px;border-radius:9px;color:inherit;list-style:none}
+#advanced summary::-webkit-details-marker{display:none}
+#advanced summary::after{content:"";margin-left:auto;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-2px)}
+#advanced[open] summary::after{transform:rotate(225deg) translateY(-2px)}
+#advanced summary:hover{background:#e8efed}
+#advanced summary:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+#advanced[open] summary{color:var(--ink);font-weight:600;background:#e2efeb}
+#advancedCount:not(:empty){font-size:11px;background:#d5ebe5;color:var(--ink);padding:0 6px;border-radius:12px}
+#advanced[open] #advancedCount{display:none}
+#advanced button{display:block;width:calc(100% - 19px);margin-left:19px;padding:6px 10px;color:#425957}
+#advanced button:first-of-type{margin-top:4px}
+@media(max-height:850px){#advanced summary,#advanced button{padding-block:5px}}
 .caption{margin:20px 12px 6px;font-weight:600;color:#758280}
 nav{border-bottom:1px solid var(--line);margin-bottom:12px}
 nav .active{background:#daede7}

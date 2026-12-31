@@ -180,7 +180,6 @@ def route(path,d):
 def dispatch(path,d):
     if path=="/open-project": return open_project(d)
     if path=="/qwen": return qwen_desktop.handle(d)
-    if path=="/channels": return desktop.discover(APPS)
     if path=="/extension-path": return str(ROOT/"extension")
     if path=="/backups": return workspace.handle(DATA,d)
     if path=="/vault": return workspace.vault(d,ENDPOINTS)
@@ -217,7 +216,7 @@ def dispatch(path,d):
     if path=="/codex-project-status": return codex_projects.inspect_thread(d["thread"])
     if path=="/generate": return generate(d)
     if path=="/launch":
-        name = d["name"]
+        name = "ChatGPT" if d["name"]=="Codex CLI" else d["name"]
         if name in APPS:
             subprocess.Popen(["explorer.exe","shell:AppsFolder\\"+APPS[name]])
         elif name in SITES:

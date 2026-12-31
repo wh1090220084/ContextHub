@@ -29,4 +29,18 @@ const clipped=make('smart')
 assert.ok(!clipped.over&&clipped.clipped)
 assert.ok(clipped.prompt.includes('opening')&&clipped.prompt.includes('end'))
 assert.ok(clipped.messages.some(m=>m.content.includes('中间内容已省略')))
+const history={...task,factEdits:{},messages:[
+ {role:'assistant',text:'目标是仅留在原会话',source:'Codex',origin:'existing'},
+ {role:'assistant',text:'legacy reply',source:'Codex'},
+ {role:'assistant',text:'other thread',source:'Codex',origin:'another'},
+ {role:'assistant',text:'external reply',source:'Gemini'}
+]}
+const resume={through:0,url:'existing',includeBackground:true,legacyCodex:true}
+const first=planContext(project,history,'next',{mode:'full'},resume)
+assert.deepEqual(first.originals,[2,3])
+assert.ok(first.prompt.includes('infrared')&&first.prompt.includes('x=12345678'))
+assert.ok(!first.prompt.includes('仅留在原会话')&&!first.prompt.includes('legacy reply'))
+const follow=planContext(project,history,'next',{mode:'full'},{through:3,url:'existing'})
+assert.deepEqual(follow.originals,[3])
+assert.ok(!follow.prompt.includes('infrared')&&!follow.prompt.includes('x=12345678'))
 console.log('Four modes, extraction, edits, budget and preservation PASS')

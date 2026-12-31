@@ -1,4 +1,3 @@
-let channels={}
 document.addEventListener('hub:deliveryIssue',async e=>{
  const {name,id,request,problem}=JSON.parse(e.detail)
  const target=allTasks().find(a=>a.web?.[name]?.id===id)
@@ -10,7 +9,7 @@ document.addEventListener('hub:deliveryIssue',async e=>{
  }
  emit('saved:'+request,{ok:true})
 })
-const isCodexChat=name=>name==='Codex CLI'||name==='ChatGPT'
+const isCodexChat=name=>name==='Codex CLI'
 const codexStatus=new WeakMap()
 function trackCodex(target,request){
  const start=Date.now(),run={}
@@ -55,7 +54,9 @@ async function sendCodexChat(target,q,plan,transfer=null){
  if(source&&!transfer){
   const context=await digest(JSON.stringify([background(),target.policy||{},target.factEdits||{}]))
   if(t!==target||t.platform!==name||input.value.trim()!==q||busy)return
-  if(source.context===context&&source.through>0)plan=planContext(project,target,q,target.policy,{through:source.through,url:source.id})
+  // Codex already has the original turns, even before the first ContextHub send.
+  const through=source.context===context&&source.through>0?source.through:0
+  plan=planContext(project,target,q,target.policy,{through,url:source.id,includeBackground:through===0,legacyCodex:!source.client})
  }
  if(plan.over)return $('#budget').click()
  busy=true;update()
@@ -97,7 +98,6 @@ async function sendCodexChat(target,q,plan,transfer=null){
    await pullCodex(target,source)
   }
   if(!binding)toast('已收取回答，但未识别到会话编号，请从客户端会话关联')
-  else if(result.groupError)toast('已保留会话，未确认归组，请从同步管理再次归组')
  }catch(e){problem=e.message;toast(problem)}
  finally{stop?.(problem);if(source)running.delete(source);busy=false;render()}
 }
@@ -108,15 +108,11 @@ document.addEventListener('hub:verifyDelivery',e=>{
  const ok=!failed&&matches.length===1&&source.active&&!!source.delivery&&!source.delivery.confirmed
  emit('saved:'+request,{ok})
 })
-async function discoverChannels(){
- try{channels=await api('channels');renderChannel()}catch{ /* Discovery is optional. */ }
-}
 function renderChannel(){
  const name=t.platform,web=['Gemini','Qwen','ChatGPT Web'].includes(name)
  const source=t.web?.[name],pending=name===qwenDesktop?t.qwenRequest:source?.delivery
  const direct=web&&canFill()&&directExtension&&(name!=='Gemini'||geminiReady)&&(name!=='Qwen'||qwenReady)
- const channel=channels[name]
- $('#channelManual').hidden=!web&&name!=='ChatGPT'&&name!==qwenDesktop
+ $('#channelManual').hidden=!web&&!isCodexChat(name)&&name!==qwenDesktop
  $('#channelManual').disabled=!!pending||busy
  $('#webRelease').hidden=(!web&&name!==qwenDesktop)||!pending
  $('#qwenOpen').hidden=name!==qwenDesktop
@@ -147,10 +143,6 @@ function renderChannel(){
   $('#send').disabled=busy||source===undefined
  }else if(name.endsWith(' API')){
   label=keys[provider()]?'本页已配置密钥':'发送前需配置 API 密钥'
- }else if(channel){
-  label=channel.running?'客户端正在运行':channel.installed?'已安装 · 未检测到运行进程':'未检测到客户端'
-  if(name==='Codex CLI')label=channel.installed?'已找到 Codex CLI':'未找到 codex.cmd'
-  if(name==='WorkBuddy')label+=' · 使用桌面端登录状态'
  }
  $('#channelBar').hidden=!label
  $('#channelStatus').textContent=label
