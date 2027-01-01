@@ -21,10 +21,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.wait_for_selector('#startContext')
     advanced=page.locator('#advanced summary')
     items=page.locator('#advanced > button')
-    assert items.evaluate_all('els=>els.map(el=>el.id)')==['collab','agents','knowledge','toolbox']
+    assert items.evaluate_all('els=>els.map(el=>el.id)')==['collab','agents','knowledge','toolbox','computer']
     assert page.locator('#advanced > button:visible').count()==0
     advanced.press('Enter')
-    assert page.locator('#advanced > button:visible').count()==4
+    assert page.locator('#advanced > button:visible').count()==5
     page.reload()
     page.wait_for_selector('#startContext')
     assert items.last.is_visible()

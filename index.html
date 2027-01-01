@@ -3,7 +3,7 @@
 <link rel="icon" href="/assets/context-hub.svg" type="image/svg+xml"><title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="collab.css"><link rel="stylesheet" href="knowledge.css">
 <link rel="stylesheet" href="toolbox.css"><link rel="stylesheet" href="agents.css">
 <body><aside>
-<div class="brand"><img src="/assets/context-hub.svg" width="34" height="34" alt=""> ContextHub <small>1.2.1</small></div>
+<div class="brand"><img src="/assets/context-hub.svg" width="34" height="34" alt=""> ContextHub <small>1.3.0</small></div>
 <button class="primary" id="add">＋　新建项目</button>
 <button id="transfer">⇄　迁移任务</button>
 <button id="searchAll">⌕　全局搜索　 Ctrl K</button>
@@ -14,6 +14,7 @@
 <button id="agents">◎　Agent 中心</button>
 <button id="knowledge">▤　项目知识库</button>
 <button id="toolbox">⚙　工具与技能</button>
+<button id="computer">▣　电脑操作</button>
 </details>
 <div class="caption">我的项目</div><nav></nav>
 <button id="import">⇩　客户端会话</button><button id="facts">◇　任务记忆</button><button id="settings">⚙　API 设置</button>
@@ -27,7 +28,7 @@
 <div class="bar"><select id="platform" aria-label="切换平台">
 <optgroup label="Chrome 网页"><option>Gemini</option><option value="Qwen">Qwen 网页版</option><option>ChatGPT Web</option></optgroup>
 <optgroup label="本机客户端"><option>Codex CLI</option><option>Qwen 桌面版</option><option>WorkBuddy</option><option>WorkBuddy AI</option></optgroup>
-<optgroup label="模型 API"><option>OpenAI API</option><option>Gemini API</option><option>Qwen API</option></optgroup></select>
+<optgroup label="模型 API"><option>OpenAI API</option><option>Gemini API</option><option>Qwen API</option><option>自定义 API</option></optgroup></select>
 <button id="attach" title="加入项目文本文件">＋ 文件</button><button id="budget" title="迁移模式、Token 预算和预览">迁移设置</button><span id="count"></span><button id="send" class="primary"></button></div></div>
 <div id="buddyBar" class="bar" hidden><select id="buddyMode" aria-label="WorkBuddy 发送模式"><option value="background">后台发送</option><option value="foreground">前台操作</option></select><button id="buddyOpen" title="此操作会切换到 WorkBuddy，发送时无需重复打开">打开原会话</button><button id="buddySetup">检查连接</button><button id="buddyManual">手动交接</button><span id="buddyState" role="status"></span><button id="buddyRetry" hidden>继续收取</button><button id="buddyStop" hidden>停止收取</button></div>
 <div id="channelBar" hidden><button id="channelManual" hidden>手动交接</button><span id="channelStatus" role="status"></span><button id="qwenOpen" hidden>打开 Qwen</button><button id="qwenNew" hidden>改为新任务</button><button id="qwenRecover" hidden>补收网页回复</button><button id="webRelease" hidden>停止等待</button></div>
@@ -48,6 +49,7 @@
 <dialog id="agentDesk" aria-label="Agent 中心"></dialog>
 <link rel="stylesheet" href="transfer.css">
 <script src="workflow.js" defer></script>
+<script src="computer.js" defer></script>
 <script src="workbuddy.js"></script>
 <script src="transfer.js" defer></script>
 <div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="channels.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="knowledge.js"></script><script src="toolbox.js"></script><script src="agents.js"></script><script src="sync.js"></script></body></html>

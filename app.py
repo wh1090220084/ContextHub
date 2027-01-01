@@ -1,5 +1,6 @@
 import json, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, urllib.request, urllib.error, webbrowser
 import hashlib
+from urllib.parse import urlsplit
 import uuid
 import project_index
 import desktop
@@ -8,6 +9,7 @@ import codex_chat
 import qwen_desktop
 import knowledge
 import hub_tools
+import computer
 import agents
 import workspace
 import buddy_inbox
@@ -110,6 +112,77 @@ def open_project(d):
     return result
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def custom_base(raw):
+    raw = raw.strip().rstrip("/")
+    if not raw or any(c in raw for c in "\\?#@") or any(ord(c)<33 or ord(c)>126 for c in raw):
+        raise ValueError("请输入不含账号、密钥和查询参数的 API 地址")
+    try:
+        url = urlsplit(raw)
+        if not url.hostname or url.port == 0 or "%" in url.netloc:
+            raise ValueError
+    except ValueError:
+        raise ValueError("API 地址或端口无效") from None
+    if url.scheme != "https" and not (url.scheme == "http" and url.hostname in ("localhost","127.0.0.1","::1")):
+        raise ValueError("请使用 HTTPS 地址，仅本机允许 HTTP")
+    path = url.path.removesuffix("/chat/completions").rstrip("/")
+    return f"{url.scheme}://{url.netloc.lower()}{path or '/v1'}"
+
+
+def custom_scope(base):
+    return "custom-" + hashlib.sha256(base.encode()).hexdigest()
+
+
+def model_request(provider, key, body=None):
+    if provider == "自定义":
+        base = custom_base(key["baseUrl"])
+        token = workspace.resolve(custom_scope(base), key["token"])
+    else:
+        base = ENDPOINTS[provider]
+        token = workspace.resolve(provider, key)
+    if not token or any(ord(c)<33 or ord(c)>126 for c in token):
+        raise ValueError("请填写有效的 Token，无需 Bearer 前缀")
+    listing = body is None
+    req = urllib.request.Request(base+("/models" if listing else "/chat/completions"),
+        None if listing else json.dumps(body).encode(),
+        {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req,timeout=15 if listing else 150) as res:
+            result = json.load(res)
+            if isinstance(result,dict):
+                return result
+    except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            raise ValueError("接口发生重定向，请直接填写最终 API 地址")
+        hint = {401:"请检查 Token",403:"请检查访问权限",429:"请检查限流和额度"}.get(e.code,
+                "请检查接口地址，若不支持模型列表可手填模型 ID" if listing else "请检查接口地址、模型名称和额度")
+        raise ValueError(f"API 返回 {e.code}，{hint}")
+    except (OSError, urllib.error.URLError):
+        raise ValueError("无法连接模型接口，请检查网络、地址和证书")
+    except ValueError:
+        pass
+    raise ValueError("模型接口未返回有效的 JSON 对象，请检查 API 地址")
+
+
+def custom_api(d):
+    base = custom_base(d["baseUrl"])
+    if d["action"] == "validate":
+        return base
+    if d["action"] == "list":
+        rows = model_request("自定义",d).get("data")
+        ids = sorted({row["id"] for row in rows if isinstance(row,dict)
+                      and isinstance(row.get("id"),str) and 0<len(row["id"])<=160}) if isinstance(rows,list) else []
+        if not ids:
+            raise ValueError("没有可用的模型列表，请手动填写模型 ID")
+        return ids
+    scope = custom_scope(base)
+    return workspace.vault(dict(d,provider=scope),[scope])
+
+
 def generate(d):
     prompt = d["prompt"]
     if d["provider"]=="Codex":
@@ -155,21 +228,17 @@ def generate(d):
                     row["nativeProject"]["openRequested"]=codex_projects.open_workspace(folder)
         result["source"]=row
         return result
-    base = ENDPOINTS[d["provider"]]
     body = dict(model=d["model"],messages=d["messages"])
-    req = urllib.request.Request(base+"/chat/completions",json.dumps(body).encode(),
-        {"Authorization":"Bearer "+workspace.resolve(d["provider"],d["key"]),"Content-Type":"application/json"})
+    payload = model_request(d["provider"],d["key"],body)
     try:
-        with urllib.request.build_opener(urllib.request.HTTPRedirectHandler()).open(req,timeout=150) as res:
-            payload=json.load(res)
-            answer=payload["choices"][0]["message"]["content"]
+        answer=payload["choices"][0]["message"]["content"]
         if not isinstance(answer,str) or not answer.strip(): raise ValueError("模型未返回文字")
         if d.get("collaboration"):
             usage=payload.get("usage") or {}
             return dict(text=answer,inputs=usage.get("prompt_tokens"),outputs=usage.get("completion_tokens"))
         return answer
-    except urllib.error.HTTPError as e:
-        raise ValueError(f"API 返回 {e.code}，请检查密钥、模型名称、区域和额度")
+    except (KeyError,IndexError,TypeError):
+        raise ValueError("未收到对话内容，请确认模型支持 Chat Completions")
 
 def route(path,d):
     with workspace.access(path=="/backups" and d.get("action")!="list"):
@@ -178,11 +247,13 @@ def route(path,d):
         return dispatch(path,d)
 
 def dispatch(path,d):
+    if path=="/computer": return computer.handle(d)
     if path=="/open-project": return open_project(d)
     if path=="/qwen": return qwen_desktop.handle(d)
     if path=="/extension-path": return str(ROOT/"extension")
     if path=="/backups": return workspace.handle(DATA,d)
     if path=="/vault": return workspace.vault(d,ENDPOINTS)
+    if path=="/custom-api": return custom_api(d)
     if path=="/agents": return agents.handle(DATA,d,generate)
     if path=="/tools": return hub_tools.handle(DATA,d)
     if path=="/knowledge": return knowledge.handle(DATA,d)
@@ -258,6 +329,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/transfer.css": kind="text/css"
         if self.path=="/workbuddy.js": kind="text/javascript"
         if self.path=="/channels.js": kind="text/javascript"
+        if self.path=="/computer.js": kind="text/javascript"
         if self.path=="/assets/context-hub.svg": kind="image/svg+xml"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
@@ -280,6 +352,8 @@ if __name__=="__main__":
         print("Port busy:",address)
         sys.exit(1)
     workspace.recover(DATA)
+    if os.name=="nt":
+        threading.Thread(target=computer.shortcuts,args=(lambda:webbrowser.open(address+"#computer"),),daemon=True).start()
     print(address,flush=True)
     if "--no-open" not in sys.argv:
         threading.Timer(.4,webbrowser.open,args=(address,)).start()

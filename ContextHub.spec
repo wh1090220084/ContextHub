@@ -8,6 +8,7 @@ icon = root / 'assets' / 'ContextHub.ico'
 version = re.search(r'VERSION="([0-9.]+)"',(root/'desktop_app.py').read_text('utf8'))[1]
 v = tuple(map(int,version.split('.')))+(0,)
 assets = [('assets','assets'),('index.html','.'),('extension','extension'),('workbuddy_ocr.ps1','.'),('qwen_desktop.ps1','.')]
+assets.append(('computer.ps1','.'))
 assets += [(str(f),'.') for suffix in ('*.css','*.js') for f in root.glob(suffix) if not f.name.startswith('test_')]
 
 def program(entry,name,console):

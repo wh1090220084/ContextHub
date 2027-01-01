@@ -143,6 +143,7 @@ function renderChannel(){
   $('#send').disabled=busy||source===undefined
  }else if(name.endsWith(' API')){
   label=keys[provider()]?'本页已配置密钥':'发送前需配置 API 密钥'
+  if(name==='自定义 API'&&keys[provider()])label=state.models[provider()]+' · '+keys[provider()].baseUrl
  }
  $('#channelBar').hidden=!label
  $('#channelStatus').textContent=label

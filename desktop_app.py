@@ -16,13 +16,14 @@ import app
 from hub_runtime import FROZEN, PORTABLE
 from migration import import_databases
 
-VERSION="1.2.1"
+VERSION="1.3.0"
 PORT=int(os.environ.get("HUB_PORT","8765"))
 URL=f"http://127.0.0.1:{PORT}/"
 RELEASES="https://github.com/wh1090220084/ContextHub/releases"
 
 
-def window():
+def window(fragment=""):
+    address=URL+(fragment if isinstance(fragment,str) else "")
     chrome=shutil.which("chrome.exe")
     for name in ("ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA"):
         path=Path(os.environ.get(name,""))/"Google/Chrome/Application/chrome.exe"
@@ -30,9 +31,9 @@ def window():
             chrome=str(path)
             break
     if chrome:
-        subprocess.Popen([chrome,"--app="+URL])
+        subprocess.Popen([chrome,"--app="+address])
     else:
-        webbrowser.open(URL)
+        webbrowser.open(address)
 
 
 def install():
@@ -132,6 +133,26 @@ def main():
     tray.setToolTip("ContextHub "+VERSION)
     menu=QMenu()
     menu.addAction("打开 ContextHub",window)
+    if "--smoke-test" not in sys.argv:
+        from PyQt5.QtWidgets import QPushButton
+        from PyQt5.QtCore import Qt
+        def panel():
+            window("#computer")
+        bubble=QPushButton("CH")
+        bubble.setWindowTitle("ContextHub 助手")
+        bubble.setWindowFlags(Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint)
+        bubble.setFixedSize(48,48)
+        bubble.setStyleSheet("background:#106c5d;color:white;font:bold 16px 'Segoe UI';border:2px solid white;border-radius:24px")
+        bubble.setAttribute(Qt.WA_TranslucentBackground)
+        bubble.setToolTip("电脑操作 Ctrl+Alt+F7 · 急停 Ctrl+Alt+F8")
+        screen=qt.primaryScreen().availableGeometry()
+        bubble.move(screen.right()-72,screen.center().y())
+        bubble.clicked.connect(panel)
+        toggle=menu.addAction("电脑助手悬浮球")
+        toggle.setCheckable(True)
+        toggle.toggled.connect(bubble.setVisible)
+        menu.addAction("停止电脑操作",app.computer.stop)
+        threading.Thread(target=app.computer.shortcuts,args=(panel,),daemon=True).start()
     menu.addAction("浏览器中打开",lambda:webbrowser.open(URL))
     menu.addAction("打开数据目录",lambda:os.startfile(app.DATA))
     menu.addAction("打开 Chrome 扩展目录",lambda:os.startfile(app.ROOT/"extension"))

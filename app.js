@@ -7,6 +7,8 @@ try{advanced.open=sessionStorage.getItem('contextHub.advanced')==='open'}catch{}
 advanced.ontoggle=()=>{
  try{sessionStorage.setItem('contextHub.advanced',advanced.open?'open':'closed')}catch{}
 }
+// An immediate reload can happen before the queued toggle event fires.
+window.addEventListener('pagehide',advanced.ontoggle)
 const task=name=>({name,status:'进行中',platform:'Gemini',notes:'',messages:[]})
 const project=(name,title)=>({name,memory:'',files:[],tasks:[task(title)]})
 async function api(url,data={}){
@@ -120,25 +122,67 @@ $('#context').onclick=()=>{
 $('#attach').onclick=()=>{$('#context').click();$('#files').click()}
 const provider=()=>t.platform.split(' ')[0]
 $('#settings').onclick=()=>{
- modal('API 设置','<p>默认只在内存中使用密钥。可选用 Windows 凭据管理器保存，刷新后需重新启用。API 可能产生费用。</p><select id="service"><option>OpenAI</option><option>Gemini</option><option>Qwen</option></select><small id="region"></small>'+field('模型 ID（按服务商控制台填写）','model')+'<label>API Key<input type="password" autocomplete="off" id="key"></label><label><input type="checkbox" id="keepKey"> 将新密钥保存到 Windows 凭据管理器</label><div id="vaultActions"></div>','保存并切换',async()=>{
- const name=$('#service').value,key=$('#key').value.trim()
+ const custom='自定义'
+ let pending
+ modal('API 设置',`<p>密钥默认仅在本页使用。保存到 Windows 后，刷新需重新启用。调用 API 可能产生费用。</p>
+ <select id="service"><option>OpenAI</option><option>Gemini</option><option>Qwen</option><option value="自定义">自定义 · OpenAI 兼容</option></select><small id="region"></small>
+ <div id="customFields"><label>接口地址（Base URL）<input id="baseUrl" placeholder="https://ai.example.org/v1" autocomplete="off"></label>
+ <small>请核对单位提供的地址。发送时会向该地址提交任务上下文。修改地址会清空本次输入的密钥。</small></div>
+ <label>API Key / Token<input type="password" autocomplete="off" id="key"></label>
+ <div id="discover"></div>
+ `+field('模型 ID（可手动填写）','model')+'<label><input type="checkbox" id="keepKey"> 将新密钥保存到 Windows 凭据管理器</label><div id="vaultActions"></div>','保存并切换',async()=>{
+ const name=service.value,key=readToken(),model=$('#model').value.trim(),existing=active()
  if(key.startsWith('vault:'))throw Error('请填写真实密钥或启用已保存凭据')
  if($('#keepKey').checked&&!key)throw Error('请填写新密钥')
- if(!key&&!keys[name])throw Error('请填写密钥或启用已保存凭据')
- if(key)keys[name]=$('#keepKey').checked?await api('vault',{provider:name,key,action:'store',confirmed:true}):key
- state.models[name]=$('#model').value.trim();t.platform=name+' API';render();return save()
+ if(!key&&!existing)throw Error('请填写密钥或启用已保存凭据')
+ const keep=$('#keepKey').checked,raw=base.value.trim()
+ const baseUrl=name===custom?await api('custom-api',{action:'validate',baseUrl:raw}):''
+ const token=keep?await vault(name,baseUrl,'store',key):key||existing
+ if(name===custom)state.customBaseUrl=baseUrl
+ keys[name]=name===custom?{baseUrl,token}:token
+ $('#key').value=''
+ state.models[name]=model;t.platform=name+' API';render();return save()
  })
- const service=$('#service')
+ const service=$('#service'),base=$('#baseUrl'),models=$('#discover')
+ const vault=(provider,baseUrl,action,key)=>api(provider===custom?'custom-api':'vault',{provider,baseUrl,action,key,confirmed:true})
+ const readToken=()=>$('#key').value.trim().replace(/^Bearer\s+/i,'')
+ const active=()=>service.value!==custom?keys[service.value]:pending||(keys[custom]?.baseUrl===base.value.trim()?keys[custom].token:'')
+ const resetKey=()=>{
+  $('#key').value='';$('#keepKey').checked=false
+  $('#key').placeholder=active()?'已启用 · 留空继续使用':'请输入密钥'
+ }
+ const choices=document.createElement('select')
+ choices.hidden=true;choices.id='modelChoices'
+ choices.onchange=()=>{$('#model').value=choices.value}
+ models.append(actionButton('获取模型列表',async()=>{
+  const token=readToken()||active(),baseUrl=base.value.trim()
+  if(!token)throw Error('请先填写 Token 或启用已保存凭据')
+  const ids=await api('custom-api',{action:'list',baseUrl,token})
+  if(!models.isConnected||service.value!==custom||baseUrl!==base.value.trim()||token!==(readToken()||active()))return
+  choices.replaceChildren(new Option('选择模型（'+ids.length+'）',''),...ids.map(id=>new Option(id,id)))
+  choices.hidden=false
+  if(ids.length===1){choices.selectedIndex=1;choices.onchange()}
+ }),choices)
+ base.oninput=()=>{pending=null;choices.hidden=true;resetKey()}
+ $('#key').oninput=()=>{choices.hidden=true}
  if(t.platform.endsWith('API'))service.value=provider()
- service.onchange=()=>{$('#model').value=state.models[service.value]||'';$('#key').value='';$('#key').placeholder=keys[service.value]?'已启用 · 留空继续使用':'请输入密钥';$('#keepKey').checked=false;$('#region').textContent={OpenAI:'api.openai.com',Gemini:'generativelanguage.googleapis.com',Qwen:'中国内地 · dashscope.aliyuncs.com'}[service.value]}
+ service.onchange=()=>{
+  $('#customFields').hidden=models.hidden=service.value!==custom
+  base.value=state.customBaseUrl||'';base.oninput()
+  $('#model').value=state.models[service.value]||''
+  $('#region').textContent={OpenAI:'api.openai.com',Gemini:'generativelanguage.googleapis.com',Qwen:'中国内地 · dashscope.aliyuncs.com',自定义:'Chat Completions · Bearer Token'}[service.value]
+ }
  for(const [action,label] of [['use','启用已保存凭据'],['forget','删除已保存凭据']]){
   $('#vaultActions').append(actionButton(label,async()=>{
-   const provider=service.value
-   if(action==='forget'&&!confirm('移除 Windows 中 ContextHub 保存的 '+provider+' 密钥？'))return
-   const value=await api('vault',{provider,action,confirmed:true})
-   if(action==='use')keys[provider]=value
-   else delete keys[provider]
-   if(service.value===provider){$('#key').value='';$('#key').placeholder=action==='use'?'已启用 · 留空继续使用':'凭据已删除';$('#keepKey').checked=false}
+   const provider=service.value,raw=base.value.trim()
+   const url=provider===custom?await api('custom-api',{action:'validate',baseUrl:raw}):''
+   if(action==='forget'&&!confirm('移除 Windows 中 ContextHub 保存的 '+(url||provider)+' 密钥？'))return
+   const value=await vault(provider,url,action)
+   if(action==='forget'&&(!url||keys[provider]?.baseUrl===url))delete keys[provider]
+   if(service.value!==provider||raw!==base.value.trim())return
+   if(url)pending=action==='use'?value:null
+   else if(action==='use')keys[provider]=value
+   resetKey()
   }))
  }
  service.onchange()

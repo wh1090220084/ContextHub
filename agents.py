@@ -10,7 +10,7 @@ import hub_tools
 
 LOCK = threading.RLock()
 ACTIVE = set()
-APIS = ("OpenAI API", "Gemini API", "Qwen API")
+APIS = ("OpenAI API", "Gemini API", "Qwen API", "自定义 API")
 MANUAL = ("Gemini", "Qwen", "ChatGPT Web", "ChatGPT", "WorkBuddy", "WorkBuddy AI")
 LOCAL = {t["name"]: list(t["inputSchema"]["properties"]) for t in hub_tools.TOOLS}
 
@@ -394,7 +394,8 @@ def handle(data, d, generate):
             raise ValueError("请确认执行计划")
         save(data,job)
         if job["status"] in ("running","scheduled"):
-            keys = {k:v for k,v in d.get("keys",{}).items() if k+" API" in APIS and isinstance(v,str)}
+            keys = {k:v for k,v in d.get("keys",{}).items() if k+" API" in APIS
+                    and isinstance(v,dict if k=="自定义" else str)}
             if job["status"]=="scheduled":
                 schedule(data,job,keys,generate)
                 for n in range(1,repeat):
