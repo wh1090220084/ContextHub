@@ -276,7 +276,9 @@ def dispatch(path,d):
     if path=="/state":
         with db() as c:
             rev,body = c.execute("SELECT rev,body FROM workspace").fetchone()
-            return dict(rev=rev,state=json.loads(body))
+            state=json.loads(body)
+            agents.project_results(DATA,state)
+            return dict(rev=rev,state=state)
     if path=="/save":
         with db() as c:
             if not c.execute("UPDATE workspace SET body=?,rev=rev+1 WHERE rev=?",(json.dumps(d["state"],ensure_ascii=False),d["rev"])).rowcount:
@@ -330,6 +332,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/workbuddy.js": kind="text/javascript"
         if self.path=="/channels.js": kind="text/javascript"
         if self.path=="/computer.js": kind="text/javascript"
+        if self.path=="/task_agent.js": kind="text/javascript"
         if self.path=="/assets/context-hub.svg": kind="image/svg+xml"
         if not self.valid() or not kind: return self.send_error(404)
         self.reply((ROOT/(self.path[1:] or "index.html")).read_bytes().replace(b"__TOKEN__",TOKEN.encode()),kind)
@@ -341,6 +344,8 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(size))
             res=buddy_inbox.handle(db,data,self.server.server_port) if self.path=="/workbuddy" else route(self.path,data)
             self.reply(json.dumps(res).encode())
+        except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):
+            return
         except Exception as e:
             self.reply(json.dumps({"error":str(e) if isinstance(e,ValueError) else "操作失败，请检查网络、本地文件或客户端配置"}).encode(),code=400)
 

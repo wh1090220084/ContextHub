@@ -11,8 +11,8 @@ advanced.ontoggle=()=>{
 window.addEventListener('pagehide',advanced.ontoggle)
 const task=name=>({name,status:'进行中',platform:'Gemini',notes:'',messages:[]})
 const project=(name,title)=>({name,memory:'',files:[],tasks:[task(title)]})
-async function api(url,data={}){
- const r=await fetch('/'+url,{method:'POST',headers:{'X-Hub':$('meta[name=hub]').content,'Content-Type':'application/json'},body:JSON.stringify(data)})
+async function api(url,data={},signal){
+ const r=await fetch('/'+url,{method:'POST',signal,headers:{'X-Hub':$('meta[name=hub]').content,'Content-Type':'application/json'},body:JSON.stringify(data)})
  const result=await r.json()
  if(!r.ok)throw Error(result.error)
  return result
@@ -60,7 +60,8 @@ function render(){
  area.innerHTML=t.messages.map(m=>{
  const divider=last!==m.source?'<div class="stamp">──　'+esc(m.source)+'　──</div>':''
  last=m.source
- return divider+'<article class="'+m.role+'">'+(m.role==='user'?'':'<strong>'+esc(m.source)+'</strong>')+'<div>'+citationText(m)+'</div>'+proposalMarkup(m)+'</article>'
+ const log=Array.isArray(m.agentTrace)?'<details class="agentTrace"><summary>查看执行过程</summary>'+m.agentTrace.map(x=>'<div>'+esc(x)+'</div>').join('')+'</details>':''
+ return divider+'<article class="'+m.role+'">'+(m.role==='user'?'':'<strong>'+esc(m.source)+'</strong>')+'<div>'+citationText(m)+'</div>'+log+proposalMarkup(m)+'</article>'
  }).join('')||'<div class="empty"><img class="logo" src="/assets/context-hub.svg" width="55" height="55" alt=""><div class="eyebrow">任务工作区</div><h1>'+esc(t.name)+'</h1><p>选择已有的客户端会话继续工作，或直接在下方输入新问题。</p><div class="cards"><button id="startImport"><strong>从 Codex 继续　↗</strong><small>导入历史或跟进新消息</small></button><button id="startBuddy"><strong>关联 WorkBuddy　↗</strong><small>支持 WorkBuddy 和 AI 版</small></button><button id="startContext"><strong>补充项目背景　＋</strong><small>添加文件、记忆与进度</small></button></div></div>'
  if($('#startImport')){$('#startImport').onclick=()=>importClient('Codex',true);$('#startBuddy').onclick=()=>importClient('WorkBuddy',true);$('#startContext').onclick=()=>$('#context').click()}
  area.scrollTop=area.scrollHeight;update()
@@ -82,6 +83,7 @@ function update(){
  toolChips()
  renderBuddy()
  renderChannel()
+ window.showTaskAgent?.()
 }
 $('nav').onclick=e=>{
  const d=e.target.dataset
@@ -286,7 +288,7 @@ input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')$('#send').click()}
 async function init(){
  const data=await api('state');rev=data.rev
  state=data.state||{projects:[project('可见光 + 红外融合','评估 WFUSE 实现的创新性')],i:0,j:0,models:{}}
- p=state.projects[state.i];t=p.tasks[state.j];render()
+ p=state.projects[state.i];t=p.tasks[state.j];render();window.reconnectTasks?.()
 }
 let geminiReady=false,qwenReady=false,linked=false,directExtension=false
 const canFill=()=>linked&&['ChatGPT Web','Qwen','Gemini'].includes(t.platform)

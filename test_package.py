@@ -1,11 +1,48 @@
 """Exercise the packaged processes without using the current user's workspace or clients."""
 import json, os, re, shutil, socket, subprocess, tempfile, time
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, ProxyHandler, build_opener
 from migration import import_databases
 from desktop_app import VERSION
 
 http = build_opener(ProxyHandler({}))
+
+
+class LocalModel(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if body["model"]=="offline":
+            self.send_error(503)
+            return
+        self.send_response(200)
+        self.end_headers()
+        reply=json.dumps(dict(answer="packaged-"+body["model"]))
+        self.wfile.write(json.dumps(dict(choices=[dict(message=dict(content=reply))])).encode())
+
+
+def test_backend(api):
+    with ThreadingHTTPServer(("127.0.0.1",0),LocalModel) as model:
+        threading.Thread(target=model.serve_forever,daemon=True).start()
+        keys={"自定义":dict(baseUrl=f"http://127.0.0.1:{model.server_port}/v1",token="mock")}
+        def command(action,**kw):
+            return api("agents",owner="test",task="task",action=action,confirmed=True,**kw)
+        job=command("delegate",workspaceRev=1,route="自定义 API",model="offline",
+                    base="demo",goal="verify",keys=keys)
+        for expected in ("error","done"):
+            for _ in range(50):
+                row=command("read",id=job["id"])
+                if row["status"]==expected:break
+                time.sleep(.05)
+            assert row["status"]==expected,row["status"]
+            if expected=="error":
+                command("resume",id=row["id"],cursor=0,version=row["updated"],keys=keys,
+                        switch=dict(route="自定义 API",model="fallback"))
+        messages=api("state")["state"]["projects"][0]["tasks"][0]["messages"]
+        assert len(messages)==2 and messages[-1]["text"]=="packaged-fallback"
+        model.shutdown()
+        print("PASS packaged Agent Harness recovery and model switch")
 
 
 def check(app, local, portable):
@@ -36,8 +73,9 @@ def check(app, local, portable):
         for asset in re.findall(r'(?:src|href)="([^"]+\.(?:js|css))"',html):
             assert http.open(url+"/"+asset.lstrip("/"),timeout=2).read()
         assert api("state")["rev"]==0
-        api("save",state={"projects":[{"name":"包装测试"}]},rev=0)
+        api("save",state={"projects":[dict(name="包装测试",kbId="test",tasks=[dict(uid="task",messages=[])])]},rev=0)
         assert api("state")["rev"]==1 and (data/"hub.db").exists()
+        test_backend(api)
         ext = Path(api("extension-path"))
         for group in json.loads((ext/"manifest.json").read_text("utf8"))["content_scripts"]:
             assert all((ext/script).is_file() for script in group["js"])

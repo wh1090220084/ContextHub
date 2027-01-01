@@ -2,7 +2,7 @@ using namespace System.Windows.Automation
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-$req = [Console]::In.ReadToEnd() | ConvertFrom-Json
+function Invoke-HubControl($req) {
 try {
     $root = [AutomationElement]::FromHandle([IntPtr]::new([long]$req.target.hwnd))
     $outer = $root.Current.BoundingRectangle
@@ -36,13 +36,17 @@ try {
             if ($identity -cne $old.identity -or $op -cne $old.op -or $name -cne $old.name -or $kind -cne $old.kind -or
                 $root.Current.Name -cne $req.target.title -or $node.Current.IsPassword) { throw 'changed' }
             switch ($op) {
-                'fill' { $pattern.SetValue([string]$req.value) }
+                'fill' {
+                    if ($req.emptyOnly -and $pattern.Current.Value.Length -gt 0) { throw 'occupied' }
+                    $pattern.SetValue([string]$req.value)
+                    if ($req.emptyOnly -and $pattern.Current.Value -cne $req.value) { throw 'unconfirmed' }
+                }
                 'click' { $pattern.Invoke() }
                 'select' { $pattern.Select() }
                 default { throw 'invalid' }
             }
             [Console]::WriteLine('{"submitted":true}')
-            exit 0
+            return
         }
         $box = $current.BoundingRectangle
         $rect = $null
@@ -56,4 +60,10 @@ try {
     [Console]::WriteLine((@{rows=$rows.ToArray()} | ConvertTo-Json -Depth 4 -Compress))
 } catch {
     [Console]::WriteLine('{"error":true}')
+}
+}
+
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+    Invoke-HubControl ($line | ConvertFrom-Json)
+    $line = $null
 }

@@ -256,7 +256,7 @@ def validate(schema,arguments):
     except jsonschema.SchemaError:raise ValueError("服务的参数定义无效")
 
 
-def handle(data,d):
+def handle(data,d,*,receipt=None):
     action=d["action"]
     if action=="capabilities":
         return dict(codex=bool(shutil.which("codex.cmd") and shutil.which("node")),node=bool(shutil.which("node")))
@@ -305,6 +305,11 @@ def handle(data,d):
             return True
         if action!="call" or d.get("confirmed") is not True or not allowed(c,*key):
             raise ValueError("请先在当前项目授权并确认调用")
+        if receipt:
+            previous=c.execute("SELECT * FROM runs WHERE id=? AND owner=? AND task=? AND tool=?",
+                (receipt,owner,d["task"],tool["name"])).fetchone()
+            if previous:
+                return dict(previous)
         start=time.monotonic()
         try:
             validate(tool.get("inputSchema",{"type":"object"}),d["args"])
@@ -314,7 +319,7 @@ def handle(data,d):
             result=str(exc) if isinstance(exc,ValueError) else "工具启动或通信失败，请核对服务配置"
             ok=False
         if len(result)>LIMIT:result=result[:LIMIT]+"\n[输出已截断]"
-        row=dict(id=uuid.uuid4().hex,owner=owner,task=d["task"],server=srv["name"],tool=tool["name"],
+        row=dict(id=receipt or uuid.uuid4().hex,owner=owner,task=d["task"],server=srv["name"],tool=tool["name"],
                  ts=int(time.time()*1000),elapsed=int((time.monotonic()-start)*1000),ok=ok,result=result)
         c.execute("INSERT INTO runs VALUES(:id,:owner,:task,:server,:tool,:ts,:elapsed,:ok,:result)",row)
         return row

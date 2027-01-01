@@ -7,6 +7,7 @@ import uuid
 from contextlib import closing
 
 import hub_tools
+import agent_harness
 
 LOCK = threading.RLock()
 ACTIVE = set()
@@ -33,6 +34,34 @@ def save(data, job):
                   (job["id"], job["owner"], job["task"], job["started"], json.dumps(job, ensure_ascii=False)))
 
 
+def start_chat(data,job,revision):
+    """Durably bind the request and its checkpoint before dispatching any model call."""
+    job["updated"]=now()
+    with closing(connection(data)) as c,c:
+        c.execute("ATTACH DATABASE ? AS hub",(str(data/"hub.db"),))
+        c.execute("BEGIN IMMEDIATE")
+        row=c.execute("SELECT body FROM hub.workspace WHERE id=1 AND rev=?",(revision,)).fetchone()
+        if not row:
+            raise ValueError("工作区已变化，请刷新后重新核对任务输入")
+        state=json.loads(row[0])
+        task=next(t for p in state["projects"] if p.get("kbId")==job["owner"]
+                  for t in p["tasks"] if t.get("uid")==job["task"])
+        # An earlier reply may exist only as a durable job projection after reload.
+        if task.get("harnessId"):
+            row=c.execute("SELECT body FROM jobs WHERE owner=? AND task=? AND id=?",
+                          (job["owner"],job["task"],task["harnessId"])).fetchone()
+            prior=chat_message(json.loads(row[0])) if row else None
+            if not prior:
+                raise ValueError("请先核对上一次智能体运行记录")
+            if not any(m.get("agentRun")==prior["agentRun"] for m in task["messages"]):
+                task["messages"].append(prior)
+        task["harnessId"]=job["id"]
+        task["messages"].append(dict(role="user",text=job["goal"],source="智能体",harnessRequest=job["id"]))
+        c.execute("INSERT INTO jobs VALUES(?,?,?,?,?)",
+                  (job["id"],job["owner"],job["task"],job["started"],json.dumps(job,ensure_ascii=False)))
+        c.execute("UPDATE hub.workspace SET body=?,rev=rev+1 WHERE id=1",(json.dumps(state,ensure_ascii=False),))
+
+
 def read(data, owner, task, ident):
     with closing(connection(data)) as c:
         row = c.execute("SELECT body FROM jobs WHERE owner=? AND task=? AND id=?", (owner, task, ident)).fetchone()
@@ -45,8 +74,11 @@ def read(data, owner, task, ident):
         for step in job["steps"]:
             if step["state"]=="running":
                 step["state"]="pending"
-        job["status"] = "paused"
-        job["error"] = "服务曾中断，请核对当前步骤是否已产生费用，再决定是否重新执行。"
+        if "harness" in job and all(s["state"] in TERMINAL for s in job["steps"]):
+            job.update(status="done",cursor=len(job["steps"]))
+        else:
+            job["status"] = "paused"
+            job["error"] = "服务曾中断，请核对当前步骤是否已产生费用，再决定是否重新执行。"
         save(data, job)
     return job
 
@@ -149,6 +181,64 @@ def count(value,text):
     return value if type(value) is int and value>=0 else max(1,(len(text.encode())+3)//4)
 
 
+def advance(data,scope,keys,generate):
+    """Run exactly one model or tool transition, then yield to the common scheduler."""
+    with LOCK:
+        job=read(data,*scope)
+        step=job["steps"][0]
+        if job["status"]!="running":
+            if job["status"]=="pausing":
+                step["state"]="pending"
+                save(data,job)
+            return
+        h=job["harness"]
+        pending=h["pending"]
+        if not pending:
+            provider=step["route"].split()[0]
+            if not keys.get(provider):
+                raise ValueError("请在 API 设置中启用密钥")
+            messages=agent_harness.messages(data,job)
+            step["attempts"]+=1
+            step.update(actual=step["route"],actualModel=step["model"])
+            save(data,job)
+    if pending:
+        row=hub_tools.handle(data,dict(action="call",owner=job["owner"],task=job["task"],
+            server="local",tool=pending["tool"],args=pending["args"],confirmed=True),receipt=pending["receipt"])
+    else:
+        output=generate(dict(provider=provider,model=step["model"],key=keys[provider],
+            collaboration=True,prompt="",messages=messages))
+    with LOCK:
+        job=read(data,*scope)
+        if job["status"]=="stopped":
+            return
+        step,h=job["steps"][0],job["harness"]
+        step["state"]="pending"
+        if pending:
+            if not row["ok"]:
+                pending=dict(pending,receipt=uuid.uuid4().hex)
+                h["pending"]=pending
+                step.update(state="error",error="工具读取失败，请检查权限和调用记录后重试")
+            else:
+                agent_harness.observe(h,row)
+        else:
+            response=output if isinstance(output,dict) else dict(text=output)
+            answer=string(response["text"],120000)
+            step["usage"].append(dict(route=step["route"],model=step["model"],
+                inputs=count(response.get("inputs"),messages[0]["content"]+messages[1]["content"]),
+                outputs=count(response.get("outputs"),answer),
+                estimated=any(type(response.get(k)) is not int for k in ("inputs","outputs"))))
+            try:
+                result=agent_harness.decide(h,answer)
+                if result:
+                    finish(step,result)
+            except agent_harness.Rejected as exc:
+                job.update(status="stopped",error=str(exc))
+                h["phase"]="已停止"
+            except ValueError as exc:
+                step.update(state="error",error=str(exc))
+        save(data,job)
+
+
 def execute(data,scope,index,keys,generate,wake):
     def load():
         job=read(data,*scope)
@@ -156,6 +246,9 @@ def execute(data,scope,index,keys,generate,wake):
     try:
         with LOCK:
             job,s=load()
+        if "harness" in job:
+            advance(data,scope,keys,generate)
+            return
         if s["tool"] and "toolOutput" not in s:
             args={key:s["query"] for key in LOCAL[s["tool"]]}
             row=hub_tools.handle(data,dict(action="call",owner=job["owner"],task=job["task"],
@@ -219,6 +312,8 @@ def execute(data,scope,index,keys,generate,wake):
     except Exception as exc:
         with LOCK:
             job,s=load()
+            if job["status"]=="stopped":
+                return
             s.update(state="error",error=str(exc)[:500] if isinstance(exc,ValueError) else "执行失败，请检查连接和服务设置")
             save(data,job)
     finally:
@@ -250,6 +345,9 @@ def worker(data, scope, keys, generate):
             with LOCK:
                 wake.clear()
                 job=read(data,*scope)
+                if job["status"]=="stopped":
+                    ACTIVE.discard(ident)
+                    return
                 steps=job["steps"]
                 running=sum(s["state"]=="running" for s in steps)
                 dispatch=[]
@@ -279,6 +377,10 @@ def worker(data, scope, keys, generate):
                 for i in dispatch:
                     threading.Thread(target=execute,args=(data,scope,i,keys,generate,wake),daemon=True).start()
             wake.wait()
+    except Exception:
+        with LOCK:
+            ACTIVE.discard(ident)
+        raise
     finally:
         keys.clear()
 
@@ -306,6 +408,58 @@ def schedule(data,job,keys,generate):
     timer.daemon=True
     SCHEDULED[ident]=timer
     timer.start()
+
+
+def change_model(job,d):
+    """Rebind unfinished API steps only. Completed outputs retain their original model."""
+    change=d.get("switch")
+    if change is None:
+        return
+    if not isinstance(change,dict) or change.get("route") not in APIS:
+        raise ValueError("请选择支持的 API 平台")
+    route=change["route"]
+    model=string(change.get("model"),160)
+    if not d.get("keys",{}).get(route.split()[0]):
+        raise ValueError("请先配置目标模型的密钥")
+    targets=[s for s in job["steps"] if s["state"] in ("pending","error") and s["route"] in APIS]
+    if not targets:
+        raise ValueError("没有可切换的未完成 API 步骤")
+    for s in targets:
+        s.update(route=route,model=model,retry=0)
+        s.pop("fallback",None)
+    job.setdefault("switches",[]).append(dict(at=now(),route=route,model=model))
+    if "harness" in job:
+        job["harness"]["trace"].append("切换模型 · "+route+" · "+model)
+
+
+def chat_message(job):
+    if "harness" not in job or job["status"] not in ("done","stopped"):
+        return None
+    step=job["steps"][0]
+    answer=step["result"] if job["status"]=="done" else job.get("error") or "已停止。"
+    return dict(role="assistant",source="智能体 · "+step["model"],agentRun=job["id"]+"-0",
+                text=answer,agentTrace=job["harness"]["trace"])
+
+
+def project_results(data,state):
+    """Project durable answers onto the workspace without invalidating the browser's revision."""
+    if not state or not (data/"agents.db").is_file():
+        return
+    with LOCK:
+        for project in state.get("projects",[]):
+            for task in project.get("tasks",[]):
+                ident=task.get("harnessId")
+                if not isinstance(ident,str) or not project.get("kbId") or not task.get("uid"):
+                    continue
+                try:
+                    job=read(data,project["kbId"],task["uid"],ident)
+                except ValueError:
+                    continue
+                result=chat_message(job)
+                if result:
+                    if not any(m.get("agentRun")==result["agentRun"] for m in task["messages"]):
+                        task["messages"].append(result)
+                    del task["harnessId"]
 
 
 def handle(data, d, generate):
@@ -341,7 +495,16 @@ def handle(data, d, generate):
                         item["status"]="paused"
                     summary.append({k:item.get(k) for k in ("id","goal","status","started","cursor","runAt")})
                 return summary
-        if action == "start":
+        if action in ("start","delegate"):
+            if action=="delegate":
+                if d.get("route") not in APIS or not d.get("keys",{}).get(d["route"].split()[0]):
+                    raise ValueError("请先配置模型 API")
+                with closing(connection(data)) as c:
+                    rows=c.execute("SELECT body FROM jobs WHERE owner=? AND task=? AND json_extract(body,'$.harness') IS NOT NULL AND json_extract(body,'$.status') NOT IN ('done','stopped')",(owner,task))
+                    if rows.fetchone():
+                        raise ValueError("该任务已有智能体，请先继续或停止原任务")
+                d=dict(d,repeat=1,runAt=0,steps=[dict(route=d["route"],model=d["model"],
+                    agent="项目智能体",role="检索并核对项目证据",instruction=d["goal"])])
             if not 1 <= len(d["steps"]) <= 8:
                 raise ValueError("每次编排需要 1 至 8 个步骤")
             steps = graph(d["steps"])
@@ -351,6 +514,9 @@ def handle(data, d, generate):
                     raise ValueError("请先在工具与技能中授权所选工具")
             job = dict(id=uuid.uuid4().hex, owner=owner, task=task, started=now(), status="running",
                        goal=string(d["goal"],6000), base=string(d["base"],2000000), cursor=0, steps=steps)
+            if action=="delegate":
+                job["harness"]=agent_harness.create(data,owner,d)
+                job["harness"]["trace"].append("启动 · "+steps[0]["route"]+" · "+steps[0]["model"])
             repeat=d.get("repeat",1)
             interval=d.get("intervalHours",24)
             if type(interval) is not int or interval not in (1,6,12,24,48,168):
@@ -363,10 +529,22 @@ def handle(data, d, generate):
                 job.update(status="scheduled",runAt=d["runAt"])
         else:
             job = read(data,owner,task,d["id"])
+            if action=="progress" and "harness" in job:
+                if d.get("since")==job["updated"]:
+                    return None
+                h,s=job["harness"],job["steps"][0]
+                return dict(id=job["id"],updated=job["updated"],status=job["status"],cursor=job["cursor"],
+                    model=s["model"],route=s["route"],trace=h["trace"],phase=h["phase"],calls=h["calls"],
+                    limit=h["limit"],budget=h["budget"],error=job.get("error"),message=chat_message(job))
             if action == "read":
                 return None if d.get("since")==job["updated"] else job
             if action == "pause" and job["status"]=="running":
                 job["status"]="pausing"
+                save(data,job)
+                return job
+            if action=="stop" and "harness" in job and job["status"] in ("running","pausing") and d.get("confirmed") is True:
+                job.update(status="stopped",error="已停止。已经提交的请求仍可能计费。")
+                job["steps"][0]["state"]="skipped"
                 save(data,job)
                 return job
             if d.get("confirmed") is not True:
@@ -385,6 +563,23 @@ def handle(data, d, generate):
                 finish(job["steps"][index],d["answer"])
                 job["status"]="running"
             elif action == "resume" and job["status"] in ("paused","error"):
+                change_model(job,d)
+                if "harness" in job:
+                    h=job["harness"]
+                    provider=job["steps"][0]["route"].split()[0]
+                    if not d.get("keys",{}).get(provider):
+                        raise ValueError("请先启用密钥或切换模型")
+                    extra=d.get("extra",0)
+                    if type(extra) is not int or not 0<=extra<=24 or h["limit"]+extra>96:
+                        raise ValueError("每次最多追加 24 次，累计上限为 96 次")
+                    h["limit"]+=extra
+                    if h["calls"]>=h["limit"] and not h["pending"]:
+                        raise ValueError("已达到请求上限，请追加额度")
+                    budget=d.get("budget",h["budget"])
+                    if type(budget) is not int or not 1<=budget<=2000000:
+                        raise ValueError("上下文预算无效")
+                    h.update(budget=budget,phase="从检查点继续")
+                    h["trace"].append("从检查点继续 · 复用 "+str(len(h["observations"]))+" 次读取")
                 for s in job["steps"]:
                     if s["state"]=="error":
                         s["state"]="pending"
@@ -395,7 +590,10 @@ def handle(data, d, generate):
                 raise ValueError("当前步骤不支持此操作")
         if d.get("confirmed") is not True:
             raise ValueError("请确认执行计划")
-        save(data,job)
+        if action=="delegate" and "workspaceRev" in d:
+            start_chat(data,job,d["workspaceRev"])
+        else:
+            save(data,job)
         if job["status"] in ("running","scheduled"):
             keys = {k:v for k,v in d.get("keys",{}).items() if k+" API" in APIS
                     and isinstance(v,dict if k=="自定义" else str)}

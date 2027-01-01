@@ -40,6 +40,11 @@ $button.Add_Click({ $button.Content = 'Done' + $box.Text })
 $panel.Children.Add($box) | Out-Null
 $panel.Children.Add($secret) | Out-Null
 $panel.Children.Add($button) | Out-Null
+foreach ($label in @('City','Region')) {
+    $field = New-Object Windows.Controls.TextBox
+    [Windows.Automation.AutomationProperties]::SetName($field,$label)
+    $panel.Children.Add($field) | Out-Null
+}
 $form.Content = $panel
 $form.ShowDialog() | Out-Null
 """
@@ -66,19 +71,27 @@ try:
     reject(dict(fill,confirmed=False))
     assert computer.handle(fill)["submitted"]
     reject(fill)
+    reject(dict(step(read(),"fill"),value="禁止覆盖",emptyOnly=True))
+    assert computer._active is not None
+    pid=computer._active.pid
     stale = step(read(),"click")
     assert computer.handle(step(read(),"click"))["submitted"]
     time.sleep(.2)
     assert any(r["name"]=="Done测试" for r in read()["rows"])
     reject(stale)
+    assert computer._active.pid==pid
     pending = step(read(),"click")
     generation = computer.handle(dict(action="status"))["epoch"]
     computer.stop()
+    assert computer._active is None
     reject(pending)
     reject(dict(action="inspect",target=target,epoch=generation))
     print("PASS isolated Windows UI automation and preview checks")
 
     modes = []
+    slow=threading.Event()
+    unblock=threading.Event()
+    batches=[]
     def suggest(d):
         content = d["messages"][-1]["content"]
         modes.append(isinstance(content,list))
@@ -86,6 +99,18 @@ try:
             assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,/9j/")
             content = content[0]["text"]
         body = json.loads(content)
+        assert all("ref" not in item for item in body["controls"])
+        if body["goal"]=="暂停测试":
+            slow.set()
+            unblock.wait(8)
+            return json.dumps(dict(id=0,value="过期",reason="过期请求"))
+        if body["goal"]=="连续填写":
+            assert all("rect" not in item for item in body["controls"])
+            fields={r["name"]:r["id"] for r in body["controls"]}
+            button=next(r for r in body["controls"] if r["op"]=="click")
+            batches.append(button["id"])
+            return json.dumps(dict(steps=[dict(id=fields["City"],value="南京"),
+                dict(id=fields["Region"],value="江苏"),dict(id=button["id"])]))
         assert body["goal"]=="测试操作" and "DoNotRead" not in str(body)
         choice = next(x for x in body["controls"] if x["op"]=="fill")
         return json.dumps(dict(id=choice["id"],value="复核",reason="填写测试内容"))
@@ -147,9 +172,44 @@ try:
         stored=app.route("/state",{})["state"]
         assert "复核" not in str(stored) and "新内容" not in str(stored)
         assert len(stored["projects"][0]["computerSkills"][0]["steps"])==2
+        page.click("#computer")
+        page.select_option("#pcWindow",label=title+" · PID "+str(proc.pid))
+        page.click("#pcRead")
+        page.fill("#pcGoal","暂停测试")
+        page.click("#pcAsk")
+        assert slow.wait(3)
+        page.click("#pcPause")
+        expect(page.locator("#pcAsk")).to_be_enabled(timeout=2000)
+        unblock.set()
+        page.fill("#pcGoal","City=南京；Region=江苏；点击 Done复核")
+        page.click("#pcLocal")
+        expect(page.locator("#pcList li")).to_have_count(3)
+        assert not batches
+        page.click("#pcDrop")
+        page.fill("#pcGoal","City=南京；City=上海")
+        page.click("#pcLocal")
+        expect(page.locator("#pcStatus")).to_contain_text("重复控件")
+        expect(page.locator("#pcApply")).not_to_be_visible()
+        page.fill("#pcGoal","连续填写")
+        page.click("#pcPlan")
+        expect(page.locator("#pcList li")).to_have_count(3)
+        expect(page.locator("#pcHistory li")).to_have_count(0)
+        page.click("#pcApply")
+        expect(page.locator("#pcStatus")).to_contain_text("单独确认")
+        expect(page.locator("#pcHistory li")).to_have_count(2)
+        expect(page.locator("#pcAction")).to_have_value("1")
+        expect(page.locator("#pcTime")).to_contain_text("模型响应")
+        assert len(batches)==1
+        page.click("#pcRun")
+        expect(page.locator("#pcTree")).to_contain_text("Done新内容")
+        expect(page.locator("#pcHistory li")).to_have_count(3)
+        assert "江苏" not in json.dumps(app.route("/state",{}),ensure_ascii=False)
+        page.click("#pcClose")
+        print("PASS immediate pause, one plan, two empty fields, separate click confirmation")
         browser.close()
         hub.shutdown()
         print("PASS Chrome suggestion, cancel, confirm, refresh and close")
 finally:
+    computer.stop()
     proc.terminate()
     proc.wait()

@@ -1,6 +1,8 @@
 """Short-lived, single-use Windows control snapshots."""
 import json
 import base64
+import atexit
+import hashlib
 import ctypes
 import io
 import os
@@ -16,16 +18,48 @@ _epoch = 0
 _hotkey = False
 _active = None
 _guard = threading.Lock()
+_deadline = None
+
+
+def _close_worker():
+    """Caller holds _guard. Never replay a write after a pipe failure."""
+    global _active,_deadline
+    if _deadline:
+        _deadline.cancel()
+        _deadline = None
+    proc,_active = _active,None
+    if proc is not None:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stdin.close()
+        proc.stdout.close()
+
+
+def _arm(seconds):
+    global _deadline
+    if _deadline:
+        _deadline.cancel()
+    def expire():
+        with _guard:
+            if _deadline is timer:
+                _close_worker()
+    timer = threading.Timer(seconds,expire)
+    timer.daemon=True
+    _deadline=timer
+    timer.start()
 
 
 def stop():
     global _epoch
     with _guard:
         _epoch += 1
-        if _active is not None and _active.poll() is None:
-            _active.terminate()
+        _close_worker()
     with _lock:
         _views.clear()
+
+
+atexit.register(stop)
 
 
 def shortcuts(open_panel):
@@ -71,18 +105,23 @@ def automation(payload,epoch):
         with _guard:
             if epoch!=_epoch:
                 raise ValueError("已停止")
-            _active = subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-File",str(script)],
-                stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW)
-        try:
-            output,_ = _active.communicate(json.dumps(payload).encode(),timeout=18)
-        finally:
-            with _guard:
-                if _active.poll() is None:
-                    _active.kill()
-                    _active.wait()
-                _active = None
-        result = json.loads(output.decode("utf-8-sig"))
+            if _active is None or _active.poll() is not None:
+                _close_worker()
+                _active = subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-File",str(script)],
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
+            proc = _active
+            _arm(18)
+        # handle() serializes requests under _lock. Leave _guard free for emergency stop.
+        proc.stdin.write(json.dumps(payload).encode("ascii")+b"\n")
+        proc.stdin.flush()
+        result = json.loads(proc.stdout.readline().decode("utf-8-sig"))
+        with _guard:
+            if epoch!=_epoch or proc is not _active:
+                raise ValueError("已停止")
+            _arm(60)
     except (OSError,ValueError,subprocess.SubprocessError):
+        with _guard:
+            _close_worker()
         raise ValueError("窗口无响应或系统不支持此操作，请核对执行结果后重新读取") from None
     if result.get("error"):
         raise ValueError("窗口或控件已变化，或应用拒绝操作。请核对目标后重新读取")
@@ -164,7 +203,8 @@ def handle(d):
             if len(_views) >= 16:
                 del _views[next(iter(_views))]
             _views[ticket] = (time.monotonic()+180,target,rows,epoch)
-            return dict(ticket=ticket,rows=[dict(id=i,kind=r["kind"],name=r["name"],op=r["op"],rect=r.get("rect"))
+            return dict(ticket=ticket,rows=[dict(id=i,kind=r["kind"],name=r["name"],op=r["op"],rect=r.get("rect"),
+                                            ref=hashlib.sha256(r["identity"].encode()).hexdigest()[:24])
                                             for i,r in enumerate(rows)])
         if d["action"] == "discard":
             _views.pop(d["ticket"],None)
@@ -183,4 +223,7 @@ def handle(d):
         value = d.get("value","")
         if not isinstance(value,str) or len(value)>2000 or any(ord(c)<32 for c in value):
             raise ValueError("请填写不超过 2000 字的单行文字")
-        return automation(dict(target=target,expected=rows[i],value=value,index=i),epoch)
+        empty_only=d.get("emptyOnly") is True
+        if empty_only and (rows[i]["op"]!="fill" or not value):
+            raise ValueError("连续填写仅支持空输入框")
+        return automation(dict(target=target,expected=rows[i],value=value,index=i,emptyOnly=empty_only),epoch)

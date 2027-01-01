@@ -391,7 +391,12 @@ $('#agents').onclick=async()=>{
     if(current(v))await records(id)
    }
    if(job.error)right.append(block('agentWarn',esc(job.error)))
-   if(phase==='done')head.append(btn('从本轮学习编排',async()=>{
+   if(job.harness){
+    const h=job.harness
+    right.append(block('agentMeta',esc(h.phase+' · '+h.calls+'/'+h.limit+' 次请求 · '+h.observations.length+' 次工具读取')),
+     detailsBlock('执行轨迹',h.trace.join('\n')),detailsBlock('工具检查点',objectText(h.observations)))
+   }
+   if(phase==='done'&&!job.harness)head.append(btn('从本轮学习编排',async()=>{
     if(list.some(s=>!byId(s.roleId)))throw Error('有角色已移除，请手动重新编排')
     const name=prompt('保存角色分工、依赖、条件、步骤要求及固定工具查询。复用时使用当前角色配置，不复制本轮输入、答案或备用路由。请输入模板名称。')?.trim()
     if(!name)return
@@ -406,9 +411,12 @@ $('#agents').onclick=async()=>{
    if(['scheduled','waiting','paused','error'].includes(phase))head.append(btn('停止任务',()=>{
     if(confirm('停止后不能继续此轮，已完成的结果仍会保留。'))return send('stop')
    }))
-   if(['paused','error'].includes(phase))head.append(btn('继续执行',()=>{
+   if(['paused','error'].includes(phase)&&!job.harness)head.append(btn('继续执行',()=>{
     if(confirm('从未完成的步骤继续，可能再次产生费用。确认执行？'))return send('resume')
    },true))
+   if(['paused','error'].includes(phase)&&window.modelHandoff){
+    right.append(modelHandoff(job,extra=>send('resume',{...extra,keys:{...credentials(list),...extra.keys}})))
+   }
    list.forEach((s,i)=>{
     const card=block('agentStep'+(['waiting','running'].includes(s.state)?' current':''),'<div class="agentRow"><b>'+(i+1)+'</b><strong>'+esc(s.agent)+'</strong><small>'+esc((s.actual||s.route)+' '+(s.actualModel||s.model))+'</small><span>'+labels[s.state]+'</span></div>')
     right.append(card)
