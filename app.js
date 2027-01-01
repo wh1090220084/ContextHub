@@ -293,9 +293,9 @@ const canFill=()=>linked&&['ChatGPT Web','Qwen','Gemini'].includes(t.platform)
 const emit=(type,data)=>document.dispatchEvent(new CustomEvent('hub:'+type,{detail:JSON.stringify(data)}))
 document.addEventListener('hub:ready',e=>{
  const version=JSON.parse(e.detail)
- geminiReady=version==='0.5.3'
- qwenReady=['0.5.2','0.5.3'].includes(version)
- directExtension=['0.5.0','0.5.1','0.5.2','0.5.3'].includes(version)
+ geminiReady=['0.5.3','0.6.0'].includes(version)
+ qwenReady=['0.5.2','0.5.3','0.6.0'].includes(version)
+ directExtension=['0.5.0','0.5.1','0.5.2','0.5.3','0.6.0'].includes(version)
  if(!directExtension&&!['0.3.1','0.4.0'].includes(version)){
   $('#extension').textContent='◇　请重新加载扩展'
   return

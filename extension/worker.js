@@ -1,6 +1,7 @@
 const sites={'ChatGPT Web':'https://chatgpt.com/',Gemini:'https://gemini.google.com/app',Qwen:'https://chat.qwen.ai/'}
 const store=chrome.storage.session
 const hub='http://127.0.0.1:8765/'
+importScripts('controls.js')
 function valid(name,url){
  const u=new URL(url)
  if(u.origin!==new URL(sites[name]).origin||u.origin+u.pathname!==url)return false
@@ -10,6 +11,7 @@ function valid(name,url){
 chrome.tabs.onRemoved.addListener(id=>store.remove(String(id)))
 async function handle(m,s){
  if(s.frameId!==0||!s.tab)return {}
+ if(m.action==='browser'&&s.url.split('#')[0]===hub)return controlTab(m.data)
  if(m.action==='open'&&s.url===hub){
   const {name,id,prompt,sync,url,anchor,direct,project,echo,recover}=m.job
   if(!Object.hasOwn(sites,name)||(!prompt&&!url)||!id||url&&(!sync||!valid(name,url)))return {error:'交接无效'}

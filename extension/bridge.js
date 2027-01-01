@@ -1,6 +1,11 @@
 if(location.origin==='http://127.0.0.1:8765' && location.pathname==='/'){
  const emit=(action,value)=>document.dispatchEvent(new CustomEvent('hub:'+action,{detail:JSON.stringify(value)}))
  document.addEventListener('hub:ping',()=>emit('ready',chrome.runtime.getManifest().version))
+ document.addEventListener('hub:browser',async e=>{
+  const {nonce,data}=JSON.parse(e.detail)
+  try{emit('browser:'+nonce,await chrome.runtime.sendMessage({action:'browser',data}))}
+  catch{emit('browser:'+nonce,{error:'请重新加载扩展和当前页面'})}
+ })
  document.addEventListener('hub:open',async e=>{
   const job=JSON.parse(e.detail)
   try{emit('opened',{id:job.id,...await chrome.runtime.sendMessage({action:'open',job})})}
