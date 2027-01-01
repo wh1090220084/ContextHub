@@ -16,7 +16,7 @@ import app
 from hub_runtime import FROZEN, PORTABLE
 from migration import import_databases
 
-VERSION="1.4.0"
+VERSION="1.5.0"
 PORT=int(os.environ.get("HUB_PORT","8765"))
 URL=f"http://127.0.0.1:{PORT}/"
 RELEASES="https://github.com/wh1090220084/ContextHub/releases"

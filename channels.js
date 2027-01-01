@@ -121,7 +121,7 @@ function renderChannel(){
  $('#webRelease').disabled=busy
  let label=''
  if(web){
-  label=linked?'重新加载 0.5.3 扩展以启用后台发送':'连接 Chrome 扩展即可直接发送'
+  label=linked?'重新加载 0.6.0 扩展以启用后台发送':'连接 Chrome 扩展即可直接发送'
   $('#hint').textContent=direct?'保留本页和目标网页以自动同步':'点击发送查看扩展设置'
   if(pending)label=pending.problem||(pending.confirmed?'已确认发送 · 等待网页回复':'正在后台发送 · 请保留目标标签页')
   else if(direct){

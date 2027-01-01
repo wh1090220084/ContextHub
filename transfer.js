@@ -98,7 +98,7 @@ function openTransfer(){
   const {name,question,plan,channel}=current
   if(channel==='qwenDesktop'&&qwenTicket())throw Error('请先完成或停止上轮 Qwen 桌面任务')
   if(channel==='buddy'&&buddyTicket())throw Error('请先等待本轮 WorkBuddy 回答')
-  if(channel==='webSend'&&(!directExtension||name==='Gemini'&&!geminiReady||name==='Qwen'&&!qwenReady))throw Error('请先连接 Chrome 扩展 0.5.3，或选择手动交接')
+  if(channel==='webSend'&&(!directExtension||name==='Gemini'&&!geminiReady||name==='Qwen'&&!qwenReady))throw Error('请先连接 Chrome 扩展 0.6.0，或选择手动交接')
   if(channel==='webSend'&&source.web?.[name]?.delivery)throw Error('请先等待本轮网页回复')
   if(plan.over)throw Error('超出预算，请更换范围或调整迁移设置')
   const provider=name.split(' ')[0]

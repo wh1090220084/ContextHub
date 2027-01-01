@@ -88,4 +88,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for row in future:
         call("stop",id=row["id"],cursor=0)
     assert not agents.SCHEDULED
+    denied(lambda:start([node("invalid",[])],repeat=2,intervalHours=0,runAt=agents.now()+60000))
+    denied(lambda:start([node("late",[])],repeat=7,intervalHours=168,runAt=agents.now()+60000))
+    start([node("hourly",[])],repeat=2,intervalHours=1,runAt=agents.now()+60000)
+    hourly=[r for r in call("monitor") if r["status"]=="scheduled"]
+    assert len(hourly)==2 and abs(hourly[0]["runAt"]-hourly[1]["runAt"])==3600000
+    for row in hourly:
+        call("stop",id=row["id"],cursor=0)
     print("PASS bounded repeat, project monitor and early acceptance")

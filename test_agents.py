@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory() as folder:
         page.set_default_timeout(5500)
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
-        page.on("dialog",lambda d:d.accept("demo") if d.type=="prompt" else d.accept())
+        page.on("dialog",lambda d:d.accept("learned" if "保存角色分工" in d.message else "demo") if d.type=="prompt" else d.accept())
         page.goto(f"http://127.0.0.1:{http.server_port}/")
         click=page.click
         def pick(name):
@@ -126,6 +126,10 @@ with tempfile.TemporaryDirectory() as folder:
         pick("提交并继续")
         page.locator(".flowNode.skipped").wait_for()
         assert page.locator(".flowNode.done").count()==3
+        pick("从本轮学习编排")
+        page.wait_for_function("p.pipelines.some(x=>x.name==='learned'&&x.steps[2].deps.length===2)")
+        page.get_by_text("提炼为项目记忆",exact=True).first.click()
+        page.wait_for_function("p.memory.includes('demo')")
         pick("项目监控")
         page.get_by_text("查看记录",exact=True).first.wait_for()
         print("PASS portable workflow and project monitor")

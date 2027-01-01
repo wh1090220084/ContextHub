@@ -339,7 +339,7 @@ document.addEventListener('hub:return',async e=>{
   ack({ok:true});toast('回答已保存到「'+task.name+'」')
  }catch{ack({error:'保存未成功，请保留回答并刷新原窗口后重试'})}
 })
-$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web。新版扩展 0.5.3 默认在后台标签页发送，并把回答自动带回原任务。请确认当前 Chrome 登录账号并保留两个页面。如需预览，请点「手动交接」。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
+$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web。新版扩展 0.6.0 默认在后台标签页发送，并把回答自动带回原任务。请确认当前 Chrome 登录账号并保留两个页面。如需预览，请点「手动交接」。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
 $('#extension').addEventListener('click',async()=>{
  const folder=$('#folder')
  folder.readOnly=true;$('#ok').disabled=true

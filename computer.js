@@ -20,7 +20,12 @@ $('#computer').onclick=()=>{
  <label>核对操作或手动选择<select id="pcAction"></select></label>
  <label id="pcFill" hidden>替换输入框中的全部文字<input id="pcValue" maxlength="2000" autocomplete="off"></label>
  <div class="actions"><button id="pcRun" class="primary">确认执行这一步</button></div></div>
- <p id="pcStatus" role="status"></p><ol id="pcHistory"></ol>`
+ <p id="pcStatus" role="status"></p><ol id="pcHistory"></ol>
+ <details id="pcSkills"><summary>项目技能 · 从操作记录学习</summary>
+ <p>只保存控件名称、类型和动作，不保存填写的文字或画面。请检查控件名中是否有敏感信息。每一步都需重新确认。</p>
+ <div class="bar"><button id="pcLearn">保存本轮为技能</button><select aria-label="项目技能" id="pcSkill"></select></div>
+ <pre id="pcRecipe"></pre>
+ <div class="bar"><button id="pcReplay">定位第一步</button><button id="pcForget">删除技能</button></div></details>`
  document.body.append(desk)
  const el=id=>desk.querySelector('#pc'+id)
  const win=el('Window'),select=el('Action'),status=el('Status'),value=el('Value')
@@ -53,8 +58,61 @@ $('#computer').onclick=()=>{
  if(!engines.length)engine.add(new Option('手动操作 · 可在 API 设置中配置模型',''))
  if(engines.includes(provider()))engine.value=provider()
  const history=[]
+ const owner=p,trace=[]
+ let replay=null
+ const recipes=()=>owner.computerSkills||[]
+ const recipe=()=>recipes().find(r=>r.id===el('Skill').value)
+ const describe=steps=>steps.map((r,i)=>(i+1)+'. '+ops[r.op]+' · '+r.kind+' · '+(r.name||'未命名')).join('\n')
+ const showRecipe=()=>{
+  replay=null
+  el('Recipe').textContent=recipe()?describe(recipe().steps):'确认操作成功后，可将本轮步骤保存到当前项目。'
+ }
+ const menu=id=>{
+  el('Skill').replaceChildren(...recipes().map(r=>new Option(r.name,r.id)))
+  if(id)el('Skill').value=id
+  showRecipe()
+ }
+ const matches=(expected,r)=>expected.op===r.op&&expected.kind===r.kind&&expected.name===r.name
+ const locate=()=>{
+  if(!replay)return
+  const {steps,index}=replay
+  if(index===steps.length){replay=null;status.textContent='技能步骤已提交，请核对结果。';return}
+  const hits=view.rows.filter(r=>matches(steps[index],r))
+  if(hits.length!==1){
+   replay=null;select.value='';select.onchange()
+   status.textContent='技能暂停 · 目标已变化或存在同名控件，请手动核对。'
+   return
+  }
+  select.value=String(hits[0].id);value.value='';update()
+  status.textContent='技能 '+(index+1)+' / '+steps.length+' · 请核对目标并确认'
+ }
+ el('Skill').onchange=showRecipe
+ el('Learn').onclick=async()=>{
+  if(!trace.length||trace.length>30){status.textContent='请先完成 1 至 30 步操作';return}
+  const name=prompt('确认以下步骤已成功，再输入技能名称保存。\n'+describe(trace))?.trim()
+  if(!name)return
+  if(name.length>60||recipes().some(r=>r.name===name)){status.textContent='请使用不重复且不超过 60 字的名称';return}
+  const id=crypto.randomUUID()
+  owner.computerSkills??=[]
+  owner.computerSkills.push({id,name,steps:structuredClone(trace)})
+  await save();menu(id);status.textContent='已保存到当前项目'
+ }
+ el('Forget').onclick=async()=>{
+  const item=recipe()
+  if(!item||!confirm('删除当前项目的技能「'+item.name+'」？'))return
+  owner.computerSkills=recipes().filter(r=>r.id!==item.id)
+  await save();menu()
+ }
+ el('Replay').onclick=()=>{
+  if(!view||!recipe()){status.textContent='请先读取窗口并选择技能';return}
+  pause()
+  replay={steps:recipe().steps,index:0}
+  locate()
+ }
+ menu()
  let recognition,watching=false,round=0
  const pause=()=>{
+  replay=null
   watching=false;round++
   recognition?.abort();recognition=null
   el('Loop').checked=false
@@ -161,6 +219,7 @@ $('#computer').onclick=()=>{
  }
  const reset=()=>{
   pause()
+  trace.length=0
   steps=0;el('Loop').checked=false
   clear();history.length=0;el('History').replaceChildren();status.textContent=''
   live=false;el('Live').textContent='开启本机实时预览';el('Feed').textContent='仅捕获所选窗口，画面可能包含敏感信息'
@@ -185,6 +244,7 @@ $('#computer').onclick=()=>{
   el('View').hidden=false
   if(live)startFeed()
   status.textContent=select.length>1?'预览 3 分钟有效，执行后会重新读取。':'应用未提供支持的操作。请检查窗口状态或换一个应用。'
+  locate()
  }
  win.onchange=reset
  el('Browser').onclick=()=>run('查找授权网页…',async()=>{
@@ -197,7 +257,7 @@ $('#computer').onclick=()=>{
  })
  el('Refresh').onclick=refresh
  el('Read').onclick=()=>run('正在读取…',read)
- select.onchange=()=>{value.value='';el('Reason').textContent='';update()}
+ select.onchange=()=>{replay=null;value.value='';el('Reason').textContent='';update()}
  value.oninput=update
  el('Goal').value=input.value.slice(0,1000)
  engine.onchange=()=>{
@@ -278,9 +338,11 @@ $('#computer').onclick=()=>{
    const item=document.createElement('li')
    item.textContent='已提交 · '+ops[target.op]+' '+(target.name||target.kind)
    history.push(item.textContent);el('History').append(item)
+   trace.push({kind:target.kind,name:target.name,op:target.op})
+   if(replay)replay.index++
    await new Promise(resolve=>setTimeout(resolve,350))
    if(desk.open&&seq===round)await read()
-   if(desk.open&&enabled&&el('Loop').checked){
+   if(desk.open&&!replay&&enabled&&el('Loop').checked){
     if(++steps>=6){steps=0;el('Loop').checked=false;status.textContent='已达连续分析上限，请检查结果。';return}
     status.textContent='正在核对新窗口并规划下一步…'
     await suggest()

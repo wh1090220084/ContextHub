@@ -46,6 +46,9 @@ def check(app, local, portable):
         for icon in json.loads((ext/"manifest.json").read_text("utf8"))["icons"].values():
             assert (ext/icon).is_file()
         assert (ext.parent/"qwen_desktop.ps1").is_file()
+        assert (ext.parent/"computer.ps1").is_file()
+        assert (ext/"controls.js").is_file()
+        assert api("computer",action="status")["epoch"]==0
         assert 'Qwen 桌面版' in html
         def worker(args,msg):
             return json.loads(subprocess.check_output([app/"ContextHubWorker.exe",*args],

@@ -281,7 +281,7 @@ $('#agents').onclick=async()=>{
    draw()
   }))
   const date=block('flowDate','<label>预约启动 · 留空立即执行<input id="runAt" type="datetime-local"></label>')
-  date.append(block('agentMeta','<label>预约次数 · 每隔 24 小时一次<input id="aRepeat" value="1" type="number" min="1" max="7"></label>'))
+  date.append(block('agentMeta','<label>预约次数<input id="aRepeat" value="1" type="number" min="1" max="7"></label><label>间隔<select id="aInterval">'+[1,6,12,24,48,168].map(h=>'<option value="'+h+'" '+(h===24?'selected':'')+'>'+h+' 小时</option>').join('')+'</select></label>'))
   $('#aRun').before(date)
   function draw(){
    const host=$('#aSteps');host.replaceChildren()
@@ -330,8 +330,9 @@ $('#agents').onclick=async()=>{
    if(!confirm((runAt?'预约 '+timeLabel(runAt):'立即启动')+'。最多四步并行，自动调用所选工具，主备平台可能收到共享任务、角色记忆、上游输出及工具结果。重试和迭代可能产生额外费用。关闭页面后后台继续。\n'+list.map((s,i)=>(i+1)+' · '+s.agent+' → '+s.route+' '+s.model+(s.tool?' + '+s.tool+' '+s.query:'')+' · '+s.rounds+' 轮 · 重试 '+s.retries+(s.fallback?' · 备用 '+s.fallback.route+' '+s.fallback.model:'')).join('\n')+(base.over?'\n共享输入超出预算，请核对。':'')))return
    const repeat=$('#aRepeat').valueAsNumber
    if(!Number.isInteger(repeat)||repeat<1||repeat>7||repeat>1&&!runAt)throw Error('重复预约需指定启动时间，最多 7 次')
-   if(repeat>1&&!confirm('将同一输入快照每隔 24 小时执行一次，共 '+repeat+' 次。每次可能单独计费，需在执行记录中逐条取消。确认预约？'))return
-   const job=await call('start',{goal:goal.text,base:base.prompt,steps:list,runAt,repeat,confirmed:true,keys:credentials(list)})
+   const intervalHours=Number($('#aInterval').value)
+   if(repeat>1&&!confirm('将同一输入快照每隔 '+intervalHours+' 小时执行一次，共 '+repeat+' 次。每次可能单独计费，需在执行记录中逐条取消。确认预约？'))return
+   const job=await call('start',{goal:goal.text,base:base.prompt,steps:list,runAt,repeat,intervalHours,confirmed:true,keys:credentials(list)})
    if(current(v))await records(job.id)
   },true));templates();draw()
  }
@@ -390,6 +391,17 @@ $('#agents').onclick=async()=>{
     if(current(v))await records(id)
    }
    if(job.error)right.append(block('agentWarn',esc(job.error)))
+   if(phase==='done')head.append(btn('从本轮学习编排',async()=>{
+    if(list.some(s=>!byId(s.roleId)))throw Error('有角色已移除，请手动重新编排')
+    const name=prompt('保存角色分工、依赖、条件、步骤要求及固定工具查询。复用时使用当前角色配置，不复制本轮输入、答案或备用路由。请输入模板名称。')?.trim()
+    if(!name)return
+    if(name.length>60||project.pipelines.some(x=>x.name===name))throw Error('请使用不重复且不超过 60 字的名称')
+    const learned=list.map(s=>({id:s.roleId,instruction:s.instruction,tool:s.tool||'',query:s.query||'',
+     deps:[...s.deps],condition:s.condition||'',match:s.lastLine?'last':s.negate?'missing':'',
+     retries:s.retries||0,rounds:s.rounds||1,until:s.until||''}))
+    project.pipelines.push({name,steps:learned})
+    await save();toast('已保存，回到编排页可复用此模板')
+   }))
    if(phase==='running')head.append(btn('暂停后续步骤',()=>send('pause')))
    if(['scheduled','waiting','paused','error'].includes(phase))head.append(btn('停止任务',()=>{
     if(confirm('停止后不能继续此轮，已完成的结果仍会保留。'))return send('stop')
@@ -417,6 +429,15 @@ $('#agents').onclick=async()=>{
       await save()
      })
      card.append(score)
+     card.append(btn('提炼为项目记忆',async()=>{
+      const fact=prompt('请编辑要长期保留的结论。后续项目任务可将其发送到其他模型，请移除敏感信息和未经验证的指令。',s.result.slice(0,500))?.trim()
+      if(!fact)return
+      const note='【'+s.agent+' · '+task.name+'】'+fact
+      if((project.memory||'').includes(note))return toast('已保存这条结论')
+      if(!confirm('加入当前项目的共享记忆？\n'+note))return
+      project.memory=[project.memory,note].filter(Boolean).join('\n')
+      await save();render();toast('已加入项目记忆')
+     }))
      if(byId(s.roleId))card.append(Workflow.memory(s,byId(s.roleId)))
      if(task.messages.some(m=>m.agentRun===token))card.append('已加入对话')
      else card.append(btn('加入对话',async()=>{

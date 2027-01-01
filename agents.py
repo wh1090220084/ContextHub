@@ -352,10 +352,13 @@ def handle(data, d, generate):
             job = dict(id=uuid.uuid4().hex, owner=owner, task=task, started=now(), status="running",
                        goal=string(d["goal"],6000), base=string(d["base"],2000000), cursor=0, steps=steps)
             repeat=d.get("repeat",1)
+            interval=d.get("intervalHours",24)
+            if type(interval) is not int or interval not in (1,6,12,24,48,168):
+                raise ValueError("请选择有效的预约间隔")
             if type(repeat) is not int or not 1<=repeat<=7 or (repeat>1 and not d.get("runAt")):
                 raise ValueError("周期预约需要指定启动时间和 1 至 7 次执行")
             if d.get("runAt"):
-                if type(d["runAt"]) is not int or not now()<d["runAt"]<=now()+(31-repeat)*86400000:
+                if type(d["runAt"]) is not int or not now()<d["runAt"]<=now()+(720-(repeat-1)*interval)*3600000:
                     raise ValueError("所有预约均需在未来 30 天内")
                 job.update(status="scheduled",runAt=d["runAt"])
         else:
@@ -399,7 +402,7 @@ def handle(data, d, generate):
             if job["status"]=="scheduled":
                 schedule(data,job,keys,generate)
                 for n in range(1,repeat):
-                    future=dict(job,id=uuid.uuid4().hex,runAt=job["runAt"]+n*86400000)
+                    future=dict(job,id=uuid.uuid4().hex,runAt=job["runAt"]+n*interval*3600000)
                     save(data,future)
                     schedule(data,future,keys.copy(),generate)
             else:
