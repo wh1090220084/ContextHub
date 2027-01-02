@@ -462,6 +462,38 @@ def project_results(data,state):
                     del task["harnessId"]
 
 
+def activity(data):
+    """Read-only summary. Keep full inputs, replies, tool output and keys out of the feed."""
+    if not (data/"agents.db").exists():
+        return []
+    with closing(connection(data)) as c:
+        c.row_factory = sqlite3.Row
+        rows = c.execute("""
+            SELECT id, owner, task, started,
+                   json_extract(body,'$.updated') AS updated,
+                   json_extract(body,'$.status') AS status,
+                   json_extract(body,'$.cursor') AS cursor,
+                   json_array_length(body,'$.steps') AS total,
+                   json_extract(body,'$.harness.calls') AS calls,
+                   json_extract(body,'$.harness.limit') AS budget,
+                   json_extract(body,'$.runAt') AS runAt,
+                   substr(json_extract(body,'$.goal'),1,100) AS goal,
+                   (SELECT json_group_array(DISTINCT json_extract(value,'$.route'))
+                    FROM json_each(body,'$.steps')) AS routes
+            FROM jobs WHERE rowid IN (
+                SELECT rowid FROM (SELECT rowid FROM jobs ORDER BY started DESC,rowid DESC LIMIT 100)
+                UNION SELECT rowid FROM jobs WHERE json_extract(body,'$.status') NOT IN ('done','stopped')
+            ) ORDER BY started DESC,rowid DESC
+        """)
+        recent = [dict(row, routes=json.loads(row["routes"])) for row in rows]
+    with LOCK:
+        for row in recent:
+            if (row["status"] in ("running","pausing") and row["id"] not in ACTIVE or
+                    row["status"]=="scheduled" and row["id"] not in SCHEDULED):
+                row["status"]="paused"
+    return recent
+
+
 def handle(data, d, generate):
     owner, task, action = d["owner"], d["task"], d["action"]
     project = hub_tools.project(data,owner)

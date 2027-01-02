@@ -33,7 +33,9 @@ function matchRole(text,roles,rating,cost){
 let timerId,session=0
 const replyDrafts=new Map()
 desk.onclose=()=>{session++;clearTimeout(timerId)}
-$('#agents').onclick=async()=>{
+$('#agents').onclick=()=>openAgentDesk()
+window.openAgentRun=id=>openAgentDesk(id)
+async function openAgentDesk(selected){
  const project=p,task=t,nonce=++session
  project.kbId??=crypto.randomUUID();task.uid??=crypto.randomUUID()
  project.agents??=presets.map(r=>makeRole(r,task.platform))
@@ -346,6 +348,11 @@ $('#agents').onclick=async()=>{
   const left=block('agentList','<h3>当前任务 · 最近记录</h3>')
   const right=block('agentPanel')
   body.append(left,right)
+  if(id&&!rows.some(row=>row.id===id)){
+   const job=await call('read',{id})
+   if(!current(v))return
+   rows.unshift(job)
+  }
   if(!rows.length){right.append('还没有执行记录。',btn('去编排',plan));return}
   id??=rows[0].id
   for(const row of rows){
@@ -471,7 +478,8 @@ $('#agents').onclick=async()=>{
   await poll()
  }
  const pending=history.find(r=>!['done','stopped'].includes(r.status))
- if(pending)await records(pending.id)
+ if(selected)await records(selected)
+ else if(pending)await records(pending.id)
  else plan()
 }
 })()

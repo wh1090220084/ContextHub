@@ -98,7 +98,7 @@ function openTransfer(){
   const {name,question,plan,channel}=current
   if(channel==='qwenDesktop'&&qwenTicket())throw Error('请先完成或停止上轮 Qwen 桌面任务')
   if(channel==='buddy'&&buddyTicket())throw Error('请先等待本轮 WorkBuddy 回答')
-  if(channel==='webSend'&&(!directExtension||name==='Gemini'&&!geminiReady||name==='Qwen'&&!qwenReady))throw Error('请先连接 Chrome 扩展 0.6.0，或选择手动交接')
+  if(channel==='webSend'&&(!directExtension||name==='Gemini'&&!geminiReady||name==='Qwen'&&!qwenReady))throw Error('请先连接 Chrome 扩展 0.6.1，或选择手动交接')
   if(channel==='webSend'&&source.web?.[name]?.delivery)throw Error('请先等待本轮网页回复')
   if(plan.over)throw Error('超出预算，请更换范围或调整迁移设置')
   const provider=name.split(' ')[0]
@@ -108,6 +108,7 @@ function openTransfer(){
   const id=crypto.randomUUID()
   source.uid??=crypto.randomUUID()
   const original=JSON.stringify(snapshotData(source)),ts=Date.now()
+  if(['buddy','webSend','codexChat','qwenDesktop','direct'].includes(channel)&&!deliveryRuntime.allow(source,name))return false
   const snap=await api('snapshots',{action:'create',owner:source.uid,title:'迁移前 · '+name,task:snapshotData(source)})
   if(original!==JSON.stringify(snapshotData(source))||source!==t||!dialog.open)throw Error('任务已变化，请重新确认')
   const entry={id,from:source.platform,name,ts,snap,status:'已准备',count:plan.originals.length,total:plan.total,files:plan.fileCount,tokens:plan.tokens}
@@ -129,10 +130,7 @@ function openTransfer(){
    dialog.close()
    render()
    await save()
-   if(channel==='webSend')await deliverWeb(source,name,question,plan,entry)
-   else if(channel==='qwenDesktop')await sendQwen(source,question,plan,entry)
-   else if(channel==='codexChat')await sendCodexChat(source,question,plan,entry)
-   else await sendBuddy(source,question,plan,entry)
+   await deliveryRuntime.adapter(name).send(source,question,plan,entry)
    return false
   }
   if(question)source.messages.push({role:'user',source:name,text:question})
@@ -145,7 +143,7 @@ function openTransfer(){
     await openWeb({name,prompt:plan.prompt,id})
     if(entry.status==='已准备')entry.status='已打开网页 · 待回传'
    }else if(channel==='direct'){
-    const text=await api('generate',{provider,model:state.models[provider],key:keys[provider],prompt:plan.prompt,messages:[{role:'user',content:plan.prompt}]})
+    const text=await deliveryRuntime.adapter(name).send(source,name,{provider,model:state.models[provider],key:keys[provider],prompt:plan.prompt,messages:[{role:'user',content:plan.prompt}]})
     source.messages.push({role:'assistant',source:name,text});entry.status='已收到回复'
    }else if(launch)await api('launch',{name})
   }catch(e){

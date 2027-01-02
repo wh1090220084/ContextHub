@@ -2,8 +2,10 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="hub" content="__TOKEN__">
 <link rel="icon" href="/assets/context-hub.svg" type="image/svg+xml"><title>ContextHub · 共享工作空间</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="collab.css"><link rel="stylesheet" href="knowledge.css">
 <link rel="stylesheet" href="toolbox.css"><link rel="stylesheet" href="agents.css">
+<link rel="stylesheet" href="activity.css">
+<link rel="stylesheet" href="worktrees.css">
 <body><aside>
-<div class="brand"><img src="/assets/context-hub.svg" width="34" height="34" alt=""> ContextHub <small>1.7.0</small></div>
+<div class="brand"><img src="/assets/context-hub.svg" width="34" height="34" alt=""> ContextHub <small>2.0.0</small></div>
 <button class="primary" id="add">＋　新建项目</button>
 <button id="transfer">⇄　迁移任务</button>
 <button id="searchAll">⌕　全局搜索　 Ctrl K</button>
@@ -11,6 +13,8 @@
 <details id="advanced">
 <summary><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="5.5" height="5.5" rx="1"/><rect x="9.5" y="1" width="5.5" height="5.5" rx="1"/><rect x="1" y="9.5" width="5.5" height="5.5" rx="1"/><rect x="9.5" y="9.5" width="5.5" height="5.5" rx="1"/></svg>高级功能<span id="advancedCount" role="status"></span></summary>
 <button id="collab">◇　多模型协作</button>
+<button id="activityOpen">◫　会话与工作台</button>
+<button id="treesOpen">⑂　独立工作区</button>
 <button id="agents">◎　Agent 中心</button>
 <button id="knowledge">▤　项目知识库</button>
 <button id="toolbox">⚙　工具与技能</button>
@@ -36,7 +40,7 @@
 </main>
 <div id="rail">
  <div class="railTitle"><strong>任务概览</strong><button id="closeRail" title="收起">✕</button></div>
- <div class="railGroup"><small>当前平台</small><b id="railName"></b><div id="railInfo"></div><button id="openClient">打开客户端 ↗</button></div>
+ <div class="railGroup"><small>当前平台</small><b id="railName"></b><div id="railInfo"></div><button id="deliveryHistory" hidden title="本任务收发记录"></button><button id="openClient">打开客户端 ↗</button></div>
  <div class="railGroup"><small>输入预算</small><div id="railBudget"></div><progress id="meter"></progress><div id="railCounts"></div></div>
  <div class="railGroup"><small>会话来源</small><div id="connections"></div><button hidden id="lastReply">查看 Codex 暂存回复</button></div>
  <div class="railGroup"><small>项目资料</small><button id="railKB">知识库与引用</button><div id="railMemory"></div></div>
@@ -48,9 +52,30 @@
 </dialog>
 <dialog id="agentDesk" aria-label="Agent 中心"></dialog>
 <link rel="stylesheet" href="transfer.css">
+<dialog id="activity" aria-label="会话与工作台">
+ <div class="acTop"><div><button id="acSessions">会话中心</button><button id="acRuns">Agent 工作台</button></div><button id="acClose" aria-label="关闭工作台">✕</button></div>
+ <div class="acTools"><input id="acQuery" type="search" aria-label="搜索会话或执行记录" placeholder="搜索任务、平台、目录或编号"><select id="acProject" aria-label="筛选项目"></select><select id="acPlatform" aria-label="筛选平台"></select></div>
+ <div id="acFilters"></div><div id="acNotice" role="status"></div>
+ <div id="acRows"></div>
+ <div class="acFoot"><small id="acInfo"></small><button id="acRefresh">刷新</button></div>
+</dialog>
+<dialog id="trees" aria-label="独立工作区">
+ <div class="wtHead"><div><h2>独立工作区</h2><small id="wtBase"></small></div><button id="wtRefresh">刷新</button><button id="wtClose" aria-label="关闭独立工作区">✕</button></div>
+ <div id="wtError" role="alert"></div>
+ <div class="wtGrid">
+  <div id="wtSide">
+   <button class="primary" id="wtNew">＋ 新建工作区</button>
+   <div id="wtList"></div>
+   <button id="wtRun">并行执行所选</button><button id="wtCompare">对比差异</button>
+  </div>
+  <div id="wtBody"></div>
+ </div>
+</dialog>
+<script src="worktrees.js" defer></script>
+<script src="activity.js" defer></script>
 <script src="workflow.js" defer></script>
 <script src="computer.js" defer></script>
 <script src="task_agent.js" defer></script>
 <script src="workbuddy.js"></script>
 <script src="transfer.js" defer></script>
-<div id="toast" hidden></div><script src="memory.js"></script><script src="app.js"></script><script src="channels.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="knowledge.js"></script><script src="toolbox.js"></script><script src="agents.js"></script><script src="sync.js"></script></body></html>
+<div id="toast" hidden></div><script src="memory.js"></script><script src="delivery_runtime.js"></script><script src="app.js"></script><script src="channels.js"></script><script src="planner.js"></script><script src="library.js"></script><script src="desktop.js"></script><script src="collab.js"></script><script src="knowledge.js"></script><script src="toolbox.js"></script><script src="agents.js"></script><script src="sync.js"></script></body></html>

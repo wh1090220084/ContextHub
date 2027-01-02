@@ -122,16 +122,19 @@ async function sendBuddy(target,q,plan,transfer=null){
   const req={identity,id:crypto.randomUUID(),at:Date.now(),question:q,transfer:transfer?.id,session:destination?.session,background,client}
   const project={id:p.localBuddyId,name:p.name,task:target.uid,title:target.name}
   target.wbEcho={client,hash:await nativeHash(plan.prompt),expires:req.at+86400000}
+  deliveryRuntime.begin(target,client,req.id)
   target.wbRequest=req
   await save()
   sent=true
-  const result=await buddyCall('send',{...req,prompt:plan.prompt,project})
+  const result=await buddyCall('send',{...req,deliveryId:req.id,prompt:plan.prompt,project})
   if(result.status==='unsent'){
    sent=false
+   deliveryRuntime.mark(target,req.id,'unsent')
    delete target.wbRequest;delete target.wbEcho
    await save()
    throw Error(result.reason)
   }
+  deliveryRuntime.mark(target,req.id,'waiting')
   req.message=result.message
   if(target.pending===client){target.pending='';delete target.outgoing?.[client]}
   if(transfer)transfer.status='本地已发送 · 等待回答'
@@ -143,6 +146,7 @@ async function sendBuddy(target,q,plan,transfer=null){
   await save()
   pollBuddy(target)
  }catch(e){
+  if(sent&&!failed&&deliveryRuntime.mark(target,target.wbRequest?.id,'unknown'))await save()
   if(!sent&&target.wbRequest){delete target.wbRequest;delete target.wbEcho}
   const msg=e.message+(sent?' 未确认送达时不会自动重发。':'')
   buddyErrors.set(target,msg);toast(msg)
@@ -160,6 +164,10 @@ async function pollBuddy(target,retry=false){
  try{
   const timeout=client===aiClient?3600000:600000
   const result=await buddyCall(retry?'retry':'poll',{...req,expired:Date.now()-req.at>timeout})
+  if(target.wbRequest!==req)return
+  const next=result.status==='permission'?'permission':result.status==='unknown'?'unknown':
+   ['paused','conflict'].includes(result.status)?'attention':'waiting'
+  if(deliveryRuntime.mark(target,req.id,next))await save()
   if(target.wbRequest!==req)return
   if(result.status==='unknown')throw Error('未能确认送达，请核对 WorkBuddy，或稍后继续收取')
   if(!req.message){
@@ -208,6 +216,7 @@ async function pollBuddy(target,retry=false){
    if(!target.messages.some(m=>m.wbReply===req.message||m.origin&&m.source===client&&m.text===text&&target.messages.indexOf(m)>target.messages.findIndex(a=>a.wbId===req.message))){
     target.messages.push({role:'assistant',source:client,text,wbReply:req.message})
    }
+   deliveryRuntime.mark(target,req.id,'done')
    endBuddy(target)
    await save()
    if(linked?.active)await pullCodex(target,linked)
@@ -219,7 +228,11 @@ async function pollBuddy(target,retry=false){
   if(Date.now()-req.at>timeout)throw Error('已等待 '+timeout/60000+' 分钟，可继续收取，无需重发')
   buddyTimers.set(target,setTimeout(()=>pollBuddy(target),2200))
  }catch(e){
-  if(target.wbRequest===req){buddyErrors.set(target,e.message);renderBuddy()}
+  if(target.wbRequest===req){
+   const stateNow=target.deliveries?.find(r=>r.id===req.id)?.state
+   if(!failed&&stateNow==='waiting'&&deliveryRuntime.mark(target,req.id,'attention'))await save()
+   buddyErrors.set(target,e.message);renderBuddy()
+  }
   else if(failed)toast(e.message)
  }
 }
@@ -236,6 +249,7 @@ async function resumeBuddy(){
  $('#buddyStop').onclick=async()=>{
   if(busy||!confirm('停止自动收取？已发送的任务仍可能在 WorkBuddy 继续执行。'))return
   const req=t.wbRequest
+  deliveryRuntime.mark(t,req.id,'stopped')
   endBuddy(t);renderBuddy();await save();await buddyCall('release',req)
  }
  $('#buddyRetry').onclick=async()=>{

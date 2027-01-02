@@ -299,8 +299,10 @@ document.addEventListener('hub:archive',async e=>{
   if(item.echo){
    if(source.delivery){
     if(source.delivery.question)target.messages.push({role:'user',source:name,text:source.delivery.question,origin:url})
+    deliveryRuntime.mark(target,id,'waiting')
     source.delivery.confirmed=true
-    delete source.delivery.problem
+    deliveryRuntime.mark(target,id,'done')
+   delete source.delivery.problem
    }
    source.through=source.prepared
    source.context=source.preparedContext

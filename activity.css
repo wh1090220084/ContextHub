@@ -1,0 +1,32 @@
+#activity{width:min(1000px,95vw);padding:0;background:#f7f9f8}
+#activity[open]{display:flex;flex-direction:column;height:min(740px,89vh)}
+#activity .acTop,#activity .acFoot,#acFilters,.acTools{display:flex;gap:9px;align-items:center;padding:14px 22px}
+#activity .acTop,#activity .acFoot{background:white;justify-content:space-between;border-bottom:1px solid var(--line)}
+#activity .acTop button{font-weight:600;font-size:16px}
+#activity button[aria-pressed=true]{color:white;background:#096d60}
+#activity .acFoot{border-top:1px solid var(--line);padding-block:9px}
+.acTools input,.acTools select{min-width:0;max-width:100%;background:white}
+.acTools select{width:30%}
+#acFilters{padding-block:0 12px;flex-wrap:wrap}
+#acNotice:not(:empty){padding:8px 22px;color:#a84d22}
+#acRows{overflow:auto;margin:0 22px 14px;flex:1}
+#acRows p{text-align:center;padding:50px 12px}
+.acRow{display:grid;grid-template-columns:minmax(0,1fr) 165px auto;align-items:center;gap:14px;border:1px solid var(--line);border-radius:12px;padding:15px 18px;background:white;margin-bottom:8px}
+.acRow small,.acMain span,.acMain strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acMain strong{margin:5px 0;font-size:15px}
+.acMain span,.acRow small{font-size:12px;color:#586b68}
+.acState b{display:inline-block;font-size:12px;font-weight:500;border-radius:8px;background:#edf1f1;padding:4px 9px;margin-bottom:6px}
+.acState .issue{background:#fff0e1;color:#963e0a}
+.acState .running{background:#e6f1ff;color:#144f96}
+.acState .linked,.acState .done{background:#e2f5ef;color:#086959}
+.acRow button{color:var(--ink);font-size:13px}
+.acRow button:last-child{background:#ebf6f3;margin-left:5px}
+@media(max-width:740px){
+ .acRow{grid-template-columns:minmax(0,1fr) auto;padding:12px}
+ .acRow>div:last-child{grid-column:1/-1}
+ #activity .acTools{flex-wrap:wrap}
+ .acTools select{flex:1}
+ #activity .acTop,#activity .acFoot,#acFilters,.acTools{padding:9px 12px;gap:4px}
+ #acRows{margin:0 12px 10px}
+ #acFilters button{padding:5px}
+}

@@ -67,6 +67,7 @@ function render(){
  area.scrollTop=area.scrollHeight;update()
 }
 function update(){
+ deliveryRuntime.draw()
  input.placeholder='输入下一步任务，或直接交接已有记录…'
  const direct=/API|CLI/.test(t.platform)
  $('#send').textContent=busy?'等待回复…':'发送'
@@ -208,19 +209,17 @@ $('#send').onclick=()=>sendCurrent(false)
 $('#buddyManual').onclick=()=>sendCurrent(true)
 $('#channelManual').onclick=()=>sendCurrent(true)
 async function sendCurrent(manual){
+ if(busy||failed)return
  const q=input.value.trim(),name=t.platform,who=provider(),target=t
  if(!q&&!t.messages.length&&!t.notes&&!p.memory&&!t.refs?.length&&!t.assists?.length)return toast('请先输入任务或导入记录')
  const plan=planContext(p,t,q,t.policy)
  const {prompt,messages}=plan
- if(!manual&&name===qwenDesktop)return sendQwen(target,q,plan)
- if(!manual&&isWeb(name)){
-  if(!canFill()||!directExtension)return $('#extension').click()
-  return deliverWeb(target,name,q,plan)
- }
- if(!manual&&isCodexChat(name))return sendCodexChat(target,q,plan)
- if(buddy(name)&&!manual){
-  if(plan.over)return $('#budget').click()
-  return sendBuddy(target,q,plan)
+ const route=deliveryRuntime.adapter(name)
+ if(!manual&&route){
+  if(!deliveryRuntime.allow(target,name))return
+  if(isWeb(name)&&(!canFill()||!directExtension))return $('#extension').click()
+  if(buddy(name)&&plan.over)return $('#budget').click()
+  if(route.kind!=='API')return route.send(target,q,plan)
  }
  if(plan.over&&!(canFill()&&t.web?.[name]?.active&&t.web[name].url)&&!(buddy(name)&&localSources(t).some(s=>s.client===name&&s.active&&s.through))){
   $('#budget').click()
@@ -279,9 +278,9 @@ async function sendCurrent(manual){
  busy=true
  try{
  await commit(source)
- const text=await api('generate',{prompt:'',messages,provider:who,key:keys[who],model})
+ const text=await route.send(target,name,{prompt:'',messages,provider:who,key:keys[who],model})
  target.messages.push({role:'assistant',source,text});await save()
- }catch(e){toast(e.message+'。可留空重试。')}
+ }catch(e){toast(e.message)}
  finally{busy=false;render()}
 }
 input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')$('#send').click()}
@@ -295,9 +294,9 @@ const canFill=()=>linked&&['ChatGPT Web','Qwen','Gemini'].includes(t.platform)
 const emit=(type,data)=>document.dispatchEvent(new CustomEvent('hub:'+type,{detail:JSON.stringify(data)}))
 document.addEventListener('hub:ready',e=>{
  const version=JSON.parse(e.detail)
- geminiReady=['0.5.3','0.6.0'].includes(version)
- qwenReady=['0.5.2','0.5.3','0.6.0'].includes(version)
- directExtension=['0.5.0','0.5.1','0.5.2','0.5.3','0.6.0'].includes(version)
+ geminiReady=['0.5.3','0.6.0','0.6.1'].includes(version)
+ qwenReady=['0.5.2','0.5.3','0.6.0','0.6.1'].includes(version)
+ directExtension=['0.5.0','0.5.1','0.5.2','0.5.3','0.6.0','0.6.1'].includes(version)
  if(!directExtension&&!['0.3.1','0.4.0'].includes(version)){
   $('#extension').textContent='◇　请重新加载扩展'
   return
@@ -341,7 +340,7 @@ document.addEventListener('hub:return',async e=>{
   ack({ok:true});toast('回答已保存到「'+task.name+'」')
  }catch{ack({error:'保存未成功，请保留回答并刷新原窗口后重试'})}
 })
-$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web。新版扩展 0.6.0 默认在后台标签页发送，并把回答自动带回原任务。请确认当前 Chrome 登录账号并保留两个页面。如需预览，请点「手动交接」。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
+$('#extension').onclick=()=>modal('Chrome 网页交接','<p>在 Chrome 地址栏输入 chrome://extensions ，开启「开发者模式」，点击「加载已解压的扩展程序」，选择以下文件夹。已安装旧版请点扩展的重新加载按钮。</p><input readonly id="folder"><p>刷新本页，选择 Gemini、Qwen 或 ChatGPT Web。新版扩展 0.6.1 默认在后台标签页发送，并把回答自动带回原任务。请确认当前 Chrome 登录账号并保留两个页面。如需预览，请点「手动交接」。</p>','复制文件夹路径',()=>navigator.clipboard.writeText($('#folder').value))
 $('#extension').addEventListener('click',async()=>{
  const folder=$('#folder')
  folder.readOnly=true;$('#ok').disabled=true

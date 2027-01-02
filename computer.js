@@ -68,7 +68,7 @@ $('#computer').onclick=()=>{
   const nonce=crypto.randomUUID(),event='hub:browser:'+nonce
   const finish=e=>{
    clearTimeout(timeout);document.removeEventListener(event,finish)
-   if(!e)return reject(Error('请安装 Chrome 扩展 0.6.0，刷新后在目标网页点击扩展图标授权。'))
+   if(!e)return reject(Error('请安装 Chrome 扩展 0.6.1，刷新后在目标网页点击扩展图标授权。'))
    const result=JSON.parse(e.detail)
    if(result?.error||!result)return reject(Error(result?.error||'请重新授权目标标签页'))
    resolve(result)

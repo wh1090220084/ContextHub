@@ -3,6 +3,7 @@ document.addEventListener('hub:deliveryIssue',async e=>{
  const target=allTasks().find(a=>a.web?.[name]?.id===id)
  const delivery=target?.web[name]?.delivery
  if(delivery&&!delivery.confirmed){
+  deliveryRuntime.mark(target,id,'unknown')
   delivery.problem=String(problem).slice(0,160)
   if(t===target)renderChannel()
   await save()
@@ -25,6 +26,7 @@ function trackCodex(target,request){
   try{
    const page=await api('codex-progress',{request})
    if(page.confirmed){
+    if(!confirmed&&deliveryRuntime.mark(target,request,'waiting'))await save()
     confirmed=true
     latest=page.latest.replace(/\s+/g,' ').slice(-120)
    }
@@ -73,7 +75,7 @@ async function sendCodexChat(target,q,plan,transfer=null){
   if(target.migrationSource&&!source&&!migrationSource?.active)throw Error('迁移来源已暂停或解除，请核对原项目')
   const request=crypto.randomUUID()
   stop=trackCodex(target,request)
-  const result=await api('generate',{provider:'Codex',bind:true,request,title:target.name,projectName:project.name,project:project.localCodexId,resume:source?.id,prompt:plan.prompt,migrationSource})
+  const result=await deliveryRuntime.generate(target,name,{provider:'Codex',bind:true,request,title:target.name,projectName:project.name,project:project.localCodexId,resume:source?.id,prompt:plan.prompt,migrationSource})
   const binding=source||result.source
   if(source&&result.nativeProject)source.nativeProject=result.nativeProject
   if(binding&&!source){
@@ -101,11 +103,18 @@ async function sendCodexChat(target,q,plan,transfer=null){
  }catch(e){problem=e.message;toast(problem)}
  finally{stop?.(problem);if(source)running.delete(source);busy=false;render()}
 }
-document.addEventListener('hub:verifyDelivery',e=>{
- const {id,name,request}=JSON.parse(e.detail)
+document.addEventListener('hub:verifyDelivery',async e=>{
+ const {id,name,request,claim}=JSON.parse(e.detail)
  const matches=state?allTasks().filter(a=>a.web?.[name]?.id===id):[]
  const source=matches[0]?.web[name]
- const ok=!failed&&matches.length===1&&source.active&&!!source.delivery&&!source.delivery.confirmed
+ const valid=()=>!failed&&matches.length===1&&matches[0].web?.[name]===source&&source.id===id&&source.active&&!!source.delivery&&!source.delivery.confirmed
+ let ok=valid()
+ if(ok&&claim){
+  try{
+   await api('delivery-claim',{deliveryId:id})
+   ok=valid()
+  }catch{ok=false}
+ }
  emit('saved:'+request,{ok})
 })
 function renderChannel(){
@@ -121,7 +130,7 @@ function renderChannel(){
  $('#webRelease').disabled=busy
  let label=''
  if(web){
-  label=linked?'重新加载 0.6.0 扩展以启用后台发送':'连接 Chrome 扩展即可直接发送'
+  label=linked?'重新加载 0.6.1 扩展以启用后台发送':'连接 Chrome 扩展即可直接发送'
   $('#hint').textContent=direct?'保留本页和目标网页以自动同步':'点击发送查看扩展设置'
   if(pending)label=pending.problem||(pending.confirmed?'已确认发送 · 等待网页回复':'正在后台发送 · 请保留目标标签页')
   else if(direct){
@@ -157,6 +166,7 @@ $('#webRelease').onclick=async()=>{
  const source=t.web?.[t.platform]
  if(!source?.delivery||!confirm('停止本轮归档？已点击的发送无法撤回，请先检查目标网页。'))return
  if(!source.delivery.confirmed&&!input.value)input.value=source.delivery.question
+ deliveryRuntime.mark(t,source.id,'stopped')
  delete source.delivery
  source.id=crypto.randomUUID()
  if(!source.url)delete t.web[t.platform]
@@ -181,12 +191,14 @@ async function deliverWeb(target,name,q,full,transfer=null){
   const echo=name==='Qwen'?await digest('user:'+plan.prompt.replace(/\s+/g,'')):undefined
   const entry=target.web[name]={...source,id,active:true,preparedContext:context,
    prepared:target.messages.length,delivery:{echo,question:q,confirmed:false,transfer:transfer?.id}}
+  deliveryRuntime.begin(target,name,id)
   await save()
   try{
    await openWeb({name,id,prompt:plan.prompt,project:name==='Qwen'?p.name:undefined,url:entry.url,sync:true,anchor:entry.anchor,direct:true})
    if(t===target&&input.value.trim()===q)input.value=''
    if(drafts.get(target)?.trim()===q)drafts.delete(target)
   }catch(e){
+   if(deliveryRuntime.mark(target,id,'unknown'))await save()
    if(entry.delivery)entry.delivery.problem=e.message+'，请核对目标网页后再操作'
    toast(e.message+'，请核对目标网页后再操作')
   }
@@ -215,6 +227,7 @@ function endQwen(target,r,problem,text){
   else drafts.set(target,r.question+'\n'+drafts.get(target))
  }
  target.qwenIssue=problem
+ deliveryRuntime.mark(target,r.run,text?'done':problem==='已停止等待'?'stopped':'unsent')
  delete target.qwenRequest
  if(target===t)render()
 }
@@ -224,6 +237,7 @@ async function resumeQwen(){
  if(!target||pollingQwen||failed)return
  const r=target.qwenRequest
  if(Date.now()-r.started>900000){
+  if(deliveryRuntime.mark(target,r.run,'attention'))await save()
   r.problem='等待已超过 15 分钟，请核对 Qwen 后停止等待并手动录入'
   if(target===t)renderChannel()
   return
@@ -250,7 +264,7 @@ async function sendQwen(target,question,plan,entry){
  if(busy||failed||target!==t||target.platform!==qwenDesktop||input.value.trim()!==question)return
  if(plan.over)return $('#budget').click()
  if(qwenTicket())return toast('请先完成或停止 Qwen 桌面任务：'+qwenTicket().name)
- const r=target.qwenRequest={project:p.name,started:Date.now(),tag:'[ContextHub '+crypto.randomUUID()+']',question,transfer:entry?.id}
+ const r=target.qwenRequest={run:deliveryRuntime.begin(target,qwenDesktop),project:p.name,started:Date.now(),tag:'[ContextHub '+crypto.randomUUID()+']',question,transfer:entry?.id}
  delete target.qwenIssue
  if(entry)entry.status='等待桌面确认'
  busy=true;input.value='';update()
@@ -259,12 +273,12 @@ async function sendQwen(target,question,plan,entry){
   if(target!==t||target.platform!==qwenDesktop){
    endQwen(target,r,'任务已切换，未发送')
   }else{
-   const result=await api('qwen',{action:'send',project:r.project,tag:r.tag,previous:target.qwenLast,prompt:plan.prompt})
+   const result=await api('qwen',{action:'send',deliveryId:r.run,project:r.project,tag:r.tag,previous:target.qwenLast,prompt:plan.prompt})
    if(result.status==='unsent')endQwen(target,r,result.problem)
-   else r.problem=result.problem||''
+   else {r.problem=result.problem||'';deliveryRuntime.mark(target,r.run,r.problem?'unknown':'waiting')}
   }
   await save()
- }catch(e){r.problem='未确认送达，请核对 Qwen，系统不会重发。';toast(e.message)}
+ }catch(e){if(deliveryRuntime.mark(target,r.run,'unknown')&&!failed)await save();r.problem='未确认送达，请核对 Qwen，系统不会重发。';toast(e.message)}
  finally{busy=false;render();if(target.qwenRequest)setTimeout(resumeQwen,3000)}
 }
 

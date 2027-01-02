@@ -52,7 +52,7 @@ async function handle(m,s){
   await store.set({[key]:job})
   if(m.direct){
    if(!verify)return {ok:false}
-   return chrome.tabs.sendMessage(job.from,{action:'verifyDelivery',name:job.name,id:job.id,request:crypto.randomUUID()})
+   return chrome.tabs.sendMessage(job.from,{action:'verifyDelivery',claim:true,name:job.name,id:job.id,request:crypto.randomUUID()})
   }
   return {ok:true}
  }

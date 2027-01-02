@@ -58,7 +58,7 @@ def collect(db,req,key,event):
                 del _workers[key]
 
 
-def handle(db,d,port):
+def handle(db,d,port,reserve=None):
     action=d["action"]
     if action not in ("send","poll","release","retry"):
         return workbuddy.handle(d,port)
@@ -80,6 +80,8 @@ def handle(db,d,port):
             except ValueError as error:
                 return dict(status="unsent",reason=str(error))
             # Reserve before interacting with the window. An ambiguous delivery is never repeated.
+            if reserve and d.get("deliveryId"):
+                reserve(req["id"])
             record=receipt(db,req,message=message)
             try:
                 workbuddy.deliver(d,db)

@@ -2,6 +2,7 @@ import json, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading,
 import hashlib
 from urllib.parse import urlsplit
 import uuid
+import worktrees
 import project_index
 import desktop
 import codex_projects
@@ -246,7 +247,23 @@ def route(path,d):
             raise ValueError("工作空间恢复尚未完成，请重启服务")
         return dispatch(path,d)
 
+def reserve_delivery(value):
+    # Commit before leaving the process. Never replay an ambiguous external action.
+    if not isinstance(value,str) or len(value)!=36 or str(uuid.UUID(value))!=value:
+        raise ValueError("请求编号无效")
+    with db() as con:
+        con.execute("CREATE TABLE IF NOT EXISTS delivery_guard(id TEXT PRIMARY KEY, created INTEGER)")
+        if not con.execute("INSERT OR IGNORE INTO delivery_guard VALUES(?,strftime('%s','now'))",(value,)).rowcount:
+            raise ValueError("本轮请求已登记，请核对原会话，不会重复发送")
+
 def dispatch(path,d):
+    if path=="/worktrees": return worktrees.handle(DATA,d,generate)
+    if path=="/activity": return agents.activity(DATA)+worktrees.activity(DATA)
+    if path=="/delivery-claim":
+        reserve_delivery(d.get("deliveryId"))
+        return True
+    if "deliveryId" in d and (path=="/generate" or path=="/qwen" and d.get("action")=="send"):
+        reserve_delivery(d["deliveryId"])
     if path=="/computer": return computer.handle(d)
     if path=="/open-project": return open_project(d)
     if path=="/qwen": return qwen_desktop.handle(d)
@@ -330,6 +347,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/transfer.js": kind="text/javascript"
         if self.path=="/transfer.css": kind="text/css"
         if self.path=="/workbuddy.js": kind="text/javascript"
+        if self.path=="/worktrees.js": kind="text/javascript"
+        if self.path=="/worktrees.css": kind="text/css"
+        if self.path=="/activity.js": kind="text/javascript"
+        if self.path=="/activity.css": kind="text/css"
+        if self.path=="/delivery_runtime.js": kind="text/javascript"
         if self.path=="/channels.js": kind="text/javascript"
         if self.path=="/computer.js": kind="text/javascript"
         if self.path=="/task_agent.js": kind="text/javascript"
@@ -342,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers["Content-Length"])
             if size>32000000: raise ValueError("工作区超出 32 MB 限制")
             data=json.loads(self.rfile.read(size))
-            res=buddy_inbox.handle(db,data,self.server.server_port) if self.path=="/workbuddy" else route(self.path,data)
+            res=buddy_inbox.handle(db,data,self.server.server_port,reserve_delivery) if self.path=="/workbuddy" else route(self.path,data)
             self.reply(json.dumps(res).encode())
         except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):
             return
